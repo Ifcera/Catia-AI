@@ -303,6 +303,10 @@ class Topology:
         near = selector.get("near")
         if near is not None and cand:
             cand.sort(key=lambda it: math.dist(pos(it), near) if pos(it) else 1e30)
+            if len(cand) > 1 and not selector.get("all"):
+                # Merkez uzaklığı uzun/kesik yüzeylerde yanıltır (merkezi uzakta kalan ama noktanın tam üstündeki
+                # yüzey yerine merkezi yakın başka bir yüzey seçilir). Gerçek nokta–öğe uzaklığıyla yeniden sırala.
+                cand = self._sort_by_true_distance(cand, near)
             if not selector.get("all"):
                 cand = cand[:1]
         if not cand:
@@ -316,6 +320,49 @@ class Topology:
                 hint="near, side veya id ile daraltın.",
             )
         return cand
+
+    NEAR_REFINE_LIMIT = 60
+
+    def _sort_by_true_distance(self, cand: list[Item], near) -> list[Item]:
+        """Adayları `near` noktasına olan gerçek en kısa uzaklığa göre sıralar (geçici nokta + GetMinimumDistance).
+        Ölçüm yapılamazsa merkez sıralaması korunur."""
+        head, tail = cand[:self.NEAR_REFINE_LIMIT], cand[self.NEAR_REFINE_LIMIT:]
+        part = self.part
+        try:
+            in_work = part.InWorkObject
+        except pywintypes.com_error:
+            in_work = None
+        hb = None
+        try:
+            hb = part.HybridBodies.Add()
+            hb.Name = "_secici_gecici"
+            pt = part.HybridShapeFactory.AddNewPointCoord(*map(float, near))
+            hb.AppendHybridShape(pt)
+            part.UpdateObject(pt)
+            pref = self.s.ref(part, pt)
+            dists = {}
+            for idx, it in enumerate(head):
+                try:
+                    dists[idx] = self.spa.GetMeasurable(it.ref).GetMinimumDistance(pref)
+                except pywintypes.com_error:
+                    dists[idx] = math.inf
+            if all(math.isinf(d) for d in dists.values()):
+                return cand
+            order = sorted(range(len(head)), key=lambda i: (dists[i], i))  # eşitlikte merkez sırası
+            return [head[i] for i in order] + tail
+        except pywintypes.com_error:
+            return cand
+        finally:
+            if hb is not None:
+                try:
+                    self.s.delete_objects(self.doc, [hb])
+                except pywintypes.com_error:
+                    pass
+            if in_work is not None:
+                try:
+                    part.InWorkObject = in_work
+                except pywintypes.com_error:
+                    pass
 
 
 def describe_face(info: dict) -> str:

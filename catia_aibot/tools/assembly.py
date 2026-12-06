@@ -301,6 +301,12 @@ def add_assembly_constraint(s: CatiaSession, type: str, a: dict, document=None, 
                             name=None):
     doc, root = product_document(s, document)
     cons = root.Connections("CATIAConstraints")
+    if name:
+        existing = [cons.Item(i).Name for i in range(1, cons.Count + 1)]
+        if name in existing:
+            # Aynı adlı iki kısıt olursa ada göre silme/geri alma yanlış kısıtı bulabilir.
+            raise ToolError(f"'{name}' adlı bir kısıt zaten var.",
+                            hint="Başka bir ad verin ya da önce remove_constraint ile eskisini silin.")
     before = positions(s, root)
     code = CST_TYPES[type]
     if type == "fix":
@@ -320,12 +326,12 @@ def add_assembly_constraint(s: CatiaSession, type: str, a: dict, document=None, 
                             hint="Öğe türleri bu kısıt için uygun mu? (ör. contact için iki yüzey, coincidence için eksen/düzlem)") from None
         desc = [da, db]
     cname = cst.Name
+    # Kısıt aşağıda yeniden adlandırılabilir; geri alma her zaman GÜNCEL adla silmeli
+    # (eskiden ilk adla siliniyordu, yeniden adlandırılmış kısıt ağaçta kalıyordu).
+    current = {"name": cname}
 
-    def undo(r=root, n=cname, snap=before):
-        try:
-            r.Connections("CATIAConstraints").Remove(n)
-        except pywintypes.com_error:
-            pass
+    def undo(r=root, snap=before):
+        _remove_constraint_named(r, current["name"])
         restore_positions(s, r, snap)
         _update(r)
 
@@ -334,6 +340,7 @@ def add_assembly_constraint(s: CatiaSession, type: str, a: dict, document=None, 
         try:
             cst.Name = name
             cname = name
+            current["name"] = name
         except pywintypes.com_error:
             pass
     if value is not None:
@@ -355,6 +362,22 @@ def add_assembly_constraint(s: CatiaSession, type: str, a: dict, document=None, 
                         constraint=info)
     after = positions(s, root)
     return {"constraint": info, "between": desc, "moved": _moved(before, after)}
+
+
+def _remove_constraint_named(root, name: str) -> bool:
+    """Kısıtı adıyla siler ve gerçekten silindiğini doğrular."""
+    cons = root.Connections("CATIAConstraints")
+    try:
+        cons.Remove(name)
+    except pywintypes.com_error:
+        pass
+    left = [i for i in range(1, cons.Count + 1) if cons.Item(i).Name == name]
+    for i in reversed(left):  # ad ile silme olmadıysa sırayla dene
+        try:
+            cons.Remove(i)
+        except pywintypes.com_error:
+            pass
+    return all(cons.Item(i).Name != name for i in range(1, cons.Count + 1))
 
 
 @tool(

@@ -251,7 +251,7 @@ def capture(s: CatiaSession, views: list[str], document=None, max_size=800, rest
             viewer.Update()
             raw = out_dir / f"_raw_{int(time.time() * 1000)}.jpg"
             viewer.CaptureToFile(5, str(raw))
-            final = out_dir / f"{tag}_{v}_{time.strftime('%H%M%S')}_{len(paths)}.jpg"
+            final = _unique_capture_path(out_dir, f"{tag}_{v}_{time.strftime('%H%M%S')}_{len(paths)}")
             _shrink(raw, final, max_size)
             paths.append(final)
     finally:
@@ -268,6 +268,16 @@ def capture(s: CatiaSession, views: list[str], document=None, max_size=800, rest
             except pywintypes.com_error:
                 pass
     return paths
+
+
+def _unique_capture_path(out_dir: Path, stem: str) -> Path:
+    """Aynı saniyedeki ikinci çağrı öncekinin üstüne yazmasın: ad doluysa _2, _3... ekler."""
+    path = out_dir / f"{stem}.jpg"
+    n = 2
+    while path.exists():
+        path = out_dir / f"{stem}_{n}.jpg"
+        n += 1
+    return path
 
 
 def _shrink(src: Path, dst: Path, max_size: int):

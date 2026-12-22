@@ -44,6 +44,8 @@ QPushButton#stop {{ background: {C['err']}; border: none; border-radius: 16px; c
 QPushButton#icon {{ background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 6px; font-size: 11pt; }}
 QPushButton#icon:hover {{ border-color: {C['border']}; }}
 QPushButton#icon:checked {{ border-color: {C['accent']}; color: {C['accent']}; }}
+QPushButton#toggle {{ padding: 3px 12px; }}
+QPushButton#toggle:checked {{ background: {C['accent']}; border-color: {C['accent']}; color: white; font-weight: 600; }}
 QPushButton#link {{ background: transparent; border: none; color: {C['muted']}; padding: 2px; text-align: left; }}
 QPushButton#link:hover {{ color: {C['text']}; }}
 QComboBox, QLineEdit {{ background: {C['panel2']}; border: 1px solid {C['border']}; border-radius: 6px; padding: 4px 8px; }}

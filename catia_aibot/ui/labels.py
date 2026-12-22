@@ -15,7 +15,7 @@ TOOL_LABELS = {
     "create_plane": "Referans düzlem", "list_parameters": "Parametreler", "set_parameter": "Parametre değişti",
     "delete_feature": "Silindi", "set_feature_active": "Etkinlik", "get_design_state": "Ağaç okundu",
     "update_part": "Güncelleme", "measure": "Ölçüm", "measure_distance": "Mesafe", "list_topology": "Topoloji",
-    "check_expectation": "Kontrol", "screenshot": "Görüntü", "get_selection": "Seçim", "present_plan": "Plan",
+    "check_expectation": "Kontrol", "screenshot": "Görüntü", "inspect_part": "İnceleme", "get_selection": "Seçim", "present_plan": "Plan",
     "add_component": "Bileşen eklendi", "list_components": "Bileşenler", "set_component_position": "Konum",
     "add_assembly_constraint": "Montaj kısıtı", "update_product": "Montaj güncellendi", "check_assembly": "Montaj kontrolü",
     "remove_constraint": "Kısıt silindi", "create_helix": "Helix", "sweep": "Süpürme", "spring": "Yay",
@@ -39,6 +39,59 @@ def _n(x, nd=1) -> str:
         return f"{float(x):,.{nd}f}".replace(",", " ")
     except (TypeError, ValueError):
         return str(x)
+
+
+def face_direction(n) -> str:
+    """Yüzey normalinin okunur adı: üst, alt, +X…"""
+    k = max(range(3), key=lambda i: abs(n[i]))
+    if abs(n[k]) < 0.999:
+        return t("eğik")
+    if k == 2:
+        return t("üst") if n[2] > 0 else t("alt")
+    return ("+" if n[k] > 0 else "−") + "XYZ"[k]
+
+
+def mm(x) -> str:
+    return f"{round(float(x), 2) + 0.0:.2f}".rstrip("0").rstrip(".")
+
+
+def inspection_html(d: dict) -> str:
+    """İncele sonucunun sohbette gösterilen ölçü listesi (mm)."""
+    out = [f"<b>{t('Ölçüler')}</b> (mm) — {' × '.join(mm(v) for v in d.get('size', []))}"]
+    faces = d.get("faces") or []
+    if faces:
+        rows = "".join(f"<tr><td><b>{f['face']}</b>&nbsp;</td><td>{face_direction(f['normal'])}&nbsp;&nbsp;</td>"
+                       f"<td>{mm(f['width'])} × {mm(f['height'])}</td></tr>" for f in faces[:20])
+        out.append(f"<br>{t('Yüzeyler (genişlik × yükseklik)')}<table>{rows}</table>")
+        if len(faces) > 20:
+            out.append(t("… ve {n} yüzey daha").format(n=len(faces) - 20) + "<br>")
+    holes = d.get("holes") or []
+    if holes:
+        rows = ""
+        for h in holes[:30]:
+            depth = t("boydan boya") if h.get("through") else mm(h["depth"]) if h.get("depth") is not None else "?"
+            pos = t("{f} yüzü: soldan {l}, alttan {b}").format(f=h["face"], l=mm(h["from_left"]), b=mm(h["from_bottom"])) if h.get("face") else ""
+            rows += f"<tr><td><b>Ø{mm(h['diameter'])}</b>&nbsp;&nbsp;</td><td>{depth}&nbsp;&nbsp;</td><td>{pos}</td></tr>"
+        out.append(f"{t('Delikler (çap, derinlik, yer)')}<table>{rows}</table>")
+    if d.get("cylinders"):
+        out.append(t("Silindirler: ") + ", ".join(f"Ø{mm(c['diameter'])}" + (f" × {mm(c['length'])}" if c.get("length") else "")
+                                                  for c in d["cylinders"][:12]) + "<br>")
+    if d.get("radii"):
+        out.append(t("Yuvarlatmalar: ") + ", ".join(f"R{mm(r['radius'])} ({r['count']})" for r in d["radii"][:12]) + "<br>")
+    if d.get("note"):
+        out.append(d["note"] + "<br>")
+    out.append(f"<span style='color:#9aa0a8'>{t('Mavi köşe, o yüzeyin sol-alt köşesidir. Örnek: “B yüzünde soldan 29, alttan 29 mm’ye Ø10 delik aç.”')}</span>")
+    return "".join(out)
+
+
+def inspection_context(d: dict) -> str:
+    """Asistana giden kısa özet: kullanıcının ekranda gördüğü harfler ve ölçüler."""
+    faces = "; ".join(f"{f['face']}={face_direction(f['normal'])} {mm(f['width'])}×{mm(f['height'])}" for f in (d.get("faces") or [])[:26])
+    holes = "; ".join(f"Ø{mm(h['diameter'])} {h['face']} yüzünde soldan {mm(h['from_left'])} alttan {mm(h['from_bottom'])}"
+                      for h in (d.get("holes") or [])[:20] if h.get("face"))
+    return (f"İncele açık ({d.get('document', '')}); kullanıcı bu harf ve ölçüleri parçanın üzerinde görüyor. Harf yüzey seçici olarak "
+            f"kullanılabilir (face='B'), delik yeri için hole(from_left_bottom=[[soldan, alttan]]). Boyut {'×'.join(mm(v) for v in d.get('size', []))} mm. "
+            f"Yüzeyler: {faces}." + (f" Delikler: {holes}." if holes else ""))
 
 
 def input_summary(name: str, args: dict) -> str:

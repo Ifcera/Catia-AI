@@ -15,10 +15,11 @@ import math
 import pywintypes
 
 from ..catia.errors import ToolError, com_error_text
+from ..catia.inspection import face_frame, frame_point
 from ..catia.measure import body_volume_mm3
 from ..catia.session import CatiaSession, dot, r3
 from ..catia.topology import AXES, Topology, axis_of
-from .registry import BODY_PROP, DOC_PROP, EDGE_SELECTOR, FACE_SELECTOR, VEC3, tool
+from .registry import BODY_PROP, DOC_PROP, EDGE_SELECTOR, FACE_SELECTOR, VEC2, VEC3, tool
 from .sketch import _Builder
 
 LIMIT_MODES = {"dimension": 0, "next": 1, "last": 2, "plane": 3, "surface": 4, "thru_next": 5}
@@ -218,10 +219,10 @@ def groove(s, sketch=None, profile=None, angle=360.0, second_angle=0.0, document
 # ================================================================ delik
 @tool(
     "hole",
-    """Düzlemsel yüzeye dik delik; position (ya da positions, çoklu) global nokta, yüzeye izdüşürülür. through_all ya da depth. type: simple|counterbored(head_diameter,head_depth)|countersunk(head_diameter,head_angle). thread: {size:'M2', pitch?, depth?, left_handed?} (kozmetik diş; diameter yoksa kılavuz çapı).""",
+    """Düzlemsel yüzeye dik delik; konum: position (ya da positions, çoklu) global nokta, ya da from_left_bottom [[soldan, alttan], …] mm (yüzeye dışarıdan bakışta sol-alt köşeden). through_all ya da depth. type: simple|counterbored(head_diameter,head_depth)|countersunk(head_diameter,head_angle). thread: {size:'M2', pitch?, depth?, left_handed?} (kozmetik diş; diameter yoksa kılavuz çapı).""",
     {"properties": {
         "document": DOC_PROP, "body": BODY_PROP, "face": FACE_SELECTOR, "position": VEC3,
-        "positions": {"type": "array", "items": VEC3},
+        "positions": {"type": "array", "items": VEC3}, "from_left_bottom": {"type": "array", "items": VEC2},
         "diameter": {"type": "number"}, "depth": {"type": "number"}, "through_all": {"type": "boolean"},
         "type": {"enum": ["simple", "counterbored", "countersunk"]},
         "head_diameter": {"type": "number"}, "head_depth": {"type": "number"}, "head_angle": {"type": "number"},
@@ -232,7 +233,8 @@ def groove(s, sketch=None, profile=None, angle=360.0, second_angle=0.0, document
     }, "required": ["face"]},
 )
 def hole(s, face, position=None, diameter=None, depth=None, through_all=False, type="simple", head_diameter=None,
-         head_depth=None, head_angle=None, document=None, body=None, name=None, thread=None, positions=None):
+         head_depth=None, head_angle=None, document=None, body=None, name=None, thread=None, positions=None,
+         from_left_bottom=None):
     thr = _thread_spec(thread) if thread else None
     if diameter is None:
         if thr is None:
@@ -240,8 +242,17 @@ def hole(s, face, position=None, diameter=None, depth=None, through_all=False, t
         diameter = thr["tap_drill"]
     op = _Op(s, document, body)
     pts = [list(map(float, q)) for q in (positions or ([position] if position is not None else []))]
+    if from_left_bottom:
+        topo = Topology(s, op.doc, op.part, op.body)
+        fr = face_frame(topo.resolve_faces(face, many=False)[0], topo.edges())
+        if fr is None:
+            raise ToolError("Bu yüzeyde soldan/alttan ölçü alınamıyor.", hint="position ile global nokta verin.")
+        for left, bottom in from_left_bottom:
+            if not (0 <= left <= fr["width"] and 0 <= bottom <= fr["height"]):
+                raise ToolError(f"({left:g}, {bottom:g}) yüzeyin dışında: yüzey {r3(fr['width'])} × {r3(fr['height'])} mm.")
+            pts.append(frame_point(fr, left, bottom))
     if not pts:
-        raise ToolError("position ya da positions verin.")
+        raise ToolError("position, positions ya da from_left_bottom verin.")
     if not through_all and depth is None:
         raise ToolError("depth ya da through_all=true verin.")
     face_sel = face

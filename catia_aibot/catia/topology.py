@@ -39,6 +39,31 @@ FACE_TYPES = {
 }
 
 
+# Seçimdeki tüm yüz/kenarları tek çağrıda ölçer (her öğe için ayrı ayrı 4–5 köprü çağrısı yerine). Okunamayan alan Empty.
+_VB_MEASURE_ALL = """Public Function f(spa, sel)
+ On Error Resume Next
+ Dim i, m, r, out(), row(6), a(8), c(2)
+ ReDim out(sel.Count - 1)
+ For i = 1 To sel.Count
+  Set r = sel.Item(i).Reference
+  row(0) = r.DisplayName
+  Set m = spa.GetMeasurable(r)
+  Err.Clear : row(1) = m.GeometryName : If Err.Number <> 0 Then row(1) = 0
+  Err.Clear : row(2) = m.Radius : If Err.Number <> 0 Then row(2) = Empty
+  {body}
+  out(i - 1) = row
+ Next
+ f = out
+End Function
+"""
+_VB_EDGE = """Err.Clear : row(3) = m.Length : If Err.Number <> 0 Then row(3) = Empty
+  Err.Clear : m.GetPointsOnCurve a : If Err.Number <> 0 Then row(4) = Empty Else row(4) = a
+  Err.Clear : m.GetCenter c : If Err.Number <> 0 Then row(5) = Empty Else row(5) = c"""
+_VB_FACE = """Err.Clear : row(3) = m.Area : If Err.Number <> 0 Then row(3) = Empty
+  Err.Clear : m.GetPlane a : If Err.Number <> 0 Then row(4) = Empty Else row(4) = a
+  Err.Clear : m.GetCOG c : If Err.Number <> 0 Then row(5) = Empty Else row(5) = c"""
+
+
 def brep_key(display_name: str) -> str:
     s = display_name
     if s.startswith("Selection_"):
@@ -92,14 +117,22 @@ class Topology:
         self._edges: list[Item] | None = None
 
     # ------------------------------------------------------------- arama
-    def _search(self, what: str) -> list[tuple[Any, str]]:
+    def _search(self, what: str) -> list[tuple[Any, str, tuple]]:
+        """(referans, tür, ölçüm satırı) listesi; ölçüm satırı _VB_MEASURE_ALL'daki sıradadır."""
         sel = self.doc.Selection
         keep = [sel.Item(i).Value for i in range(1, sel.Count + 1)]
         try:
             sel.Clear()
             sel.Add(self.body)
             sel.Search(f"Topology.{what},sel")
-            return [(sel.Item(i).Reference, sel.Item(i).Type) for i in range(1, sel.Count + 1)]
+            if not sel.Count:
+                return []
+            code = _VB_MEASURE_ALL.replace("{body}", _VB_FACE if what == "CGMFace" else _VB_EDGE)
+            try:
+                rows = self.s.app.SystemService.Evaluate(code, 0, "f", [self.spa, sel])
+            except pywintypes.com_error as exc:
+                raise ToolError(f"Topoloji okunamadı: {exc}") from None
+            return [(sel.Item(i).Reference, sel.Item(i).Type, rows[i - 1]) for i in range(1, sel.Count + 1)]
         finally:
             sel.Clear()
             for v in keep:
@@ -122,28 +155,18 @@ class Topology:
         if self._faces is not None:
             return self._faces
         items: list[Item] = []
-        for ref, typ in self._search("CGMFace"):
-            key = brep_key(ref.DisplayName)
+        for ref, typ, (name, _g, radius, area, plane, cog, *_) in self._search("CGMFace"):
+            key = brep_key(name)
             if not key.startswith("RSur:(Face:"):
                 continue
-            m = self.spa.GetMeasurable(ref)
             info: dict = {"type": FACE_TYPES.get(typ, typ)}
-            try:
-                info["area_mm2"] = r3(m.Area * 1e6)
-                info["center"] = vec3(self.s.vb_array(m, "GetCOG", 3))
-            except (pywintypes.com_error, ToolError):
-                info["center"] = None
-            if typ == "PlanarFace":
-                try:
-                    p = self.s.vb_array(m, "GetPlane", 9)
-                    info["_normal_raw"] = norm(cross(p[3:6], p[6:9]))
-                except ToolError:
-                    pass
-            elif typ in ("CylindricalFace", "SphericalFace", "ConicalFace"):
-                try:
-                    info["radius"] = r3(m.Radius)
-                except pywintypes.com_error:
-                    pass
+            if area is not None:
+                info["area_mm2"] = r3(area * 1e6)
+            info["center"] = vec3(cog) if cog is not None else None
+            if typ == "PlanarFace" and plane is not None:
+                info["_normal_raw"] = norm(cross(plane[3:6], plane[6:9]))
+            elif typ in ("CylindricalFace", "SphericalFace", "ConicalFace") and radius is not None:
+                info["radius"] = r3(radius)
             info["features"] = source_features(key)
             items.append(Item(self._id_for(key, "F"), key, ref, info))
         self._orient_normals(items)
@@ -190,34 +213,19 @@ class Topology:
             return self._edges
         faces = self.faces()
         items: list[Item] = []
-        for ref, typ in self._search("CGMEdge"):
-            key = brep_key(ref.DisplayName)
+        for ref, _typ, (name, gname, radius, length, pts, centre, *_) in self._search("CGMEdge"):
+            key = brep_key(name)
             if not key.startswith("REdge:(Edge:"):
                 continue  # sketch telleri vb.
-            m = self.spa.GetMeasurable(ref)
-            info: dict = {}
-            try:
-                gname = int(m.GeometryName)
-            except pywintypes.com_error:
-                gname = 0
-            info["type"] = {10: "line", 9: "circle", 8: "curve"}.get(gname, "curve")
-            try:
-                info["length"] = r3(m.Length)  # R20: Measurable.Length mm döner (Volume m³, Area m² aksine)
-            except pywintypes.com_error:
-                pass
-            try:
-                pts = self.s.vb_array(m, "GetPointsOnCurve", 9)
+            info: dict = {"type": {10: "line", 9: "circle", 8: "curve"}.get(int(gname or 0), "curve")}
+            if length is not None:
+                info["length"] = r3(length)  # R20: Measurable.Length mm döner (Volume m³, Area m² aksine)
+            if pts is not None:
                 info["start"], info["mid"], info["end"] = vec3(pts[0:3]), vec3(pts[3:6]), vec3(pts[6:9])
                 if info["type"] == "line":
                     info["direction"] = vec3(norm([pts[6] - pts[0], pts[7] - pts[1], pts[8] - pts[2]]))
-            except ToolError:
-                pass
-            if info["type"] == "circle":
-                try:
-                    info["radius"] = r3(m.Radius)
-                    info["center"] = vec3(self.s.vb_array(m, "GetCenter", 3))
-                except (pywintypes.com_error, ToolError):
-                    pass
+            if info["type"] == "circle" and radius is not None and centre is not None:
+                info["radius"], info["center"] = r3(radius), vec3(centre)
             info["faces"] = [f.id for f in faces if face_core(f.key) in key]
             items.append(Item(self._id_for(key, "E"), key, ref, info))
         self._edges = items
@@ -238,6 +246,8 @@ class Topology:
         return self._resolve(selector, self.edges(), "edge", many)
 
     def _by_id(self, ident: str, pool: list[Item], kind: str) -> Item:
+        letters = self.s.face_letters.get(self.s.doc_key(self.doc), {}) if kind == "face" else {}
+        ident = letters.get(ident, ident)  # İncele'nin verdiği yüzey harfi de (A, B…) kimlik yerine geçer
         for it in pool:
             if it.id == ident:
                 return it

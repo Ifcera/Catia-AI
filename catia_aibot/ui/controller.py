@@ -16,7 +16,7 @@ from ..agent import Agent, AgentConfig, AgentEvent, TurnResult, get_api_key, mak
 from ..agent.claude_code import ClaudeCodeAgent, claude_status
 from ..catia.dialogs import catia_pids
 from ..tools import CatiaTools
-from .labels import selection_context
+from .labels import inspection_context, selection_context
 from ..i18n import t
 
 BACKENDS = {
@@ -43,6 +43,7 @@ class AgentController(QObject):
     notice = Signal(str, str)         # (tür: info|error|ok, metin)
     busy_changed = Signal(bool)
     user_attachment = Signal(list, str)  # görüntü yolları, seçim bağlamı
+    inspected = Signal(object)        # İncele: ölçü dökümü (dict) ya da kapandıysa None
 
     def __init__(self, tools_factory=CatiaTools):
         super().__init__()
@@ -52,6 +53,7 @@ class AgentController(QObject):
         self.backend: str | None = None
         self.workspace: Path | None = None
         self.busy = False
+        self.inspection: dict | None = None  # İncele açıkken son ölçü dökümü
 
     # ------------------------------------------------------------ durum
     def poll_catia(self) -> None:
@@ -167,7 +169,11 @@ class AgentController(QObject):
                 if context is None:
                     self.notice.emit("info", t("CATIA'da seçili öğe yok; seçim eklenmedi."))
             self.user_attachment.emit(images, context or "")
+            if self.inspection:
+                context = "\n".join(x for x in (context, inspection_context(self.inspection)) if x)
             result = self.agent.send(text, images=images or None, context=context, mode=mode)
+            if self.inspection:
+                self._inspect(True)  # tur parçayı değiştirmiş olabilir: ölçüleri yenile
         except Exception as exc:  # noqa: BLE001
             result = TurnResult("error", error=f"{exc.__class__.__name__}: {exc}")
             self.event.emit(AgentEvent("error", {"message": result.error}))
@@ -178,6 +184,44 @@ class AgentController(QObject):
     def stop(self) -> None:
         if self.agent is not None:
             _thread(self.agent.stop)
+
+    # ------------------------------------------------------------ incele
+    def toggle_inspect(self, on: bool, workspace: str) -> None:
+        """Ölçüleri CATIA'daki etkin parçanın üzerinde gösterir/kaldırır. Yapay zekâ bağlantısı gerekmez."""
+        if self.busy:
+            return
+
+        def work():
+            self._set_busy(True)
+            try:
+                if self.tools is None:
+                    self.workspace = Path(workspace)
+                    self.workspace.mkdir(parents=True, exist_ok=True)
+                    self.tools = self._tools_factory(workspace=self.workspace)
+                self._inspect(on)
+            except Exception as exc:  # noqa: BLE001
+                self.notice.emit("error", t("Ölçüler gösterilemedi: {e}").format(e=exc))
+                self.inspection = None
+                self.inspected.emit(None)
+            finally:
+                self._set_busy(False)
+        _thread(work)
+
+    def _inspect(self, on: bool) -> None:
+        args = {"show": on}
+        if not on and self.inspection:
+            args["document"] = self.inspection.get("document")
+        r = self.tools.call("inspect_part", args)
+        if on and r.ok:
+            changed = r.data != self.inspection
+            self.inspection = r.data
+            if changed:
+                self.inspected.emit(r.data)
+            return
+        self.inspection = None
+        self.inspected.emit(None)
+        if on:
+            self.notice.emit("error", t("Ölçüler gösterilemedi: {e}").format(e=r.data.get("error")))
 
     def undo_last(self) -> None:
         if self.agent is None or self.busy:
@@ -193,6 +237,8 @@ class AgentController(QObject):
                     self.notice.emit("error", t("'{g}' kısmen geri alındı; hatalar: {e}").format(g=res["group"], e=res["errors"][:3]))
                 else:
                     self.notice.emit("ok", t("'{g}' geri alındı ({n} işlem).").format(g=res["group"], n=len(res["undone"])))
+                if self.inspection:
+                    self._inspect(True)
                 if res.get("irreversible"):
                     self.notice.emit("info", t("Geri alınamayanlar: {x}").format(x=", ".join(res["irreversible"][:5])))
             finally:
@@ -212,4 +258,9 @@ class AgentController(QObject):
                 pass
         self._close_agent()
         if self.tools is not None:
+            if self.inspection:
+                try:
+                    self._inspect(False)
+                except Exception:  # noqa: BLE001
+                    pass
             self.tools.close()

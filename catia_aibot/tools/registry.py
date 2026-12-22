@@ -68,6 +68,10 @@ class Registry:
             return ToolResult({"ok": False, "error": f"Bilinmeyen araç: {name}"})
         args = dict(args or {})
         expect = args.pop("expect", None) if tool.expect else None
+        # İncele açıkken ölçüler parçanın içinde geçici nesneler olarak durur: modeli değiştiren, kaydeden ya da dışa
+        # aktaran bir araçtan önce kaldırılır (dosyaya ya da STL'ye karışmasın, eskimiş ölçü kalmasın).
+        if getattr(session, "inspected", None) and (tool.mutating and tool.needs_catia or name in CLEARS_INSPECTION):
+            _clear_inspection(session)
         sp = session.journal.savepoint() if tool.mutating else None
         guard = DialogGuard() if guard_dialogs and tool.needs_catia else None
         try:
@@ -107,6 +111,19 @@ class Registry:
             if guard and guard.dialogs:
                 err["dialogs_closed"] = guard.summary()
             return ToolResult(err)
+
+
+CLEARS_INSPECTION = {"save_document", "export_stl", "export_step", "delete_feature", "close_document", "create_drawing"}
+
+
+def _clear_inspection(session: CatiaSession) -> None:
+    from ..catia import inspection
+
+    try:
+        inspection.clear(session, session.document(session.inspected))
+    except (ToolError, pywintypes.com_error):
+        pass
+    session.inspected = None
 
 
 def _run_expect(session: CatiaSession, args: dict, data: dict, expect: dict) -> dict:

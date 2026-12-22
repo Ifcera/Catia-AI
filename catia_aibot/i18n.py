@@ -160,6 +160,20 @@ EN: dict[str, str] = {
     "Topoloji": "Topology", "Görüntü": "Capture", "Seçim": "Selection", "Plan": "Plan",
     "Bileşen eklendi": "Component added", "Bileşenler": "Components", "Konum": "Position",
     "Montaj kısıtı": "Assembly constraint", "Montaj güncellendi": "Assembly updated", "Kısıt silindi": "Constraint removed",
+    # --- incele / inspect, çalışma modu / work mode
+    "İncele": "Inspect", "İnceleme": "Inspection", "Mod": "Mode", "Otomatik": "Auto", "Hızlı": "Quick", "Derin": "Deep",
+    "CATIA'daki parçanın üzerinde tüm ölçüleri (mm) ve yüzey harflerini göster / gizle":
+        "Show / hide all dimensions (mm) and face letters on the part in CATIA",
+    "Çalışma modu — Hızlı: hazırlıksız, az adım. Derin: önce hazırlık, her adımda ölçüm ve görüntü. Otomatik: asistan işe göre seçer.":
+        "Work mode — Quick: no preparation, few steps. Deep: prepares first, measures and captures every step. Auto: the assistant picks.",
+    "Ölçüler gösterilemedi: {e}": "Could not show the dimensions: {e}",
+    "Geri alınamayanlar: {x}": "Could not be undone: {x}",
+    "Ölçüler": "Dimensions", "Yüzeyler (genişlik × yükseklik)": "Faces (width × height)", "… ve {n} yüzey daha": "… and {n} more faces",
+    "Delikler (çap, derinlik, yer)": "Holes (diameter, depth, position)", "boydan boya": "through",
+    "{f} yüzü: soldan {l}, alttan {b}": "face {f}: {l} from left, {b} from bottom",
+    "Silindirler: ": "Cylinders: ", "Yuvarlatmalar: ": "Radii: ", "üst": "top", "alt": "bottom", "eğik": "inclined",
+    "Mavi köşe, o yüzeyin sol-alt köşesidir. Örnek: “B yüzünde soldan 29, alttan 29 mm’ye Ø10 delik aç.”":
+        "The blue corner marks a face's bottom-left. Example: “Drill Ø10 on face B, 29 mm from the left and 29 mm from the bottom.”",
     # --- labels: özetler / summaries
     "Hacim": "Volume", "Boyut": "Size", "Min köşe": "Min corner", "Maks köşe": "Max corner",
     "sonuna kadar": "through all", "yüzey": "face", "hata": "error", "yön düzeltildi": "direction corrected",

@@ -360,3 +360,35 @@ def test_english_language(app, tmp_path):
         i18n.set_lang("tr")
     assert labels.label("hole") == "Delik"
     assert "LANGUAGE:" not in system_prompt()
+
+
+def test_inspect_button_and_work_mode(app, tmp_path):
+    from catia_aibot.tools import ToolResult
+    from test_inspection_offline import REPORT
+
+    w, ctl = make_window(app, tmp_path)
+    connect_fake(ctl, tmp_path)
+    app.processEvents()
+    calls = []
+
+    class Tools(FakeTools):
+        def call(self, name, args=None, /, **kw):
+            calls.append((name, dict(args or {}, **kw)))
+            return ToolResult({"ok": True, **REPORT} if (args or {}).get("show") else {"ok": True, "removed": True})
+
+    ctl.tools = Tools(tmp_path)
+    w.inspect_btn.click()
+    assert pump(app, lambda: ctl.inspection is not None and not ctl.busy)
+    app.processEvents()
+    assert w.inspect_btn.isChecked() and calls[0] == ("inspect_part", {"show": True})
+    # açıkken gönderilen mesaj harfleri bağlam olarak taşır ve tur sonunda ölçüler yenilenir
+    w.mode.setCurrentIndex(w.mode.findData("deep"))
+    w.prompt.setPlainText("B yüzüne delik aç")
+    w._send()
+    assert pump(app, lambda: ctl.agent.sent and not ctl.busy)
+    assert "B=alt" in ctl.agent.sent[-1][2] and ctl.agent.mode == "deep"
+    assert [c for c in calls if c[0] == "inspect_part"][-1][1] == {"show": True}
+    w.inspect_btn.click()
+    assert pump(app, lambda: ctl.inspection is None and not ctl.busy)
+    app.processEvents()
+    assert not w.inspect_btn.isChecked() and calls[-1][1]["show"] is False

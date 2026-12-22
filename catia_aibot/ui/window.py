@@ -170,6 +170,23 @@ class AssistantWindow(QWidget):
         bl = QVBoxLayout(box)
         bl.setContentsMargins(8, 6, 8, 6)
         bl.setSpacing(4)
+        top = QHBoxLayout()
+        self.inspect_btn = QPushButton(t("İncele"))
+        self.inspect_btn.setObjectName("toggle")
+        self.inspect_btn.setCheckable(True)
+        self.inspect_btn.setToolTip(t("CATIA'daki parçanın üzerinde tüm ölçüleri (mm) ve yüzey harflerini göster / gizle"))
+        self.mode = QComboBox()
+        for code, name in (("auto", "Otomatik"), ("quick", "Hızlı"), ("deep", "Derin")):
+            self.mode.addItem(t(name), code)
+        self.mode.setToolTip(t("Çalışma modu — Hızlı: hazırlıksız, az adım. Derin: önce hazırlık, her adımda ölçüm ve görüntü. "
+                               "Otomatik: asistan işe göre seçer."))
+        top.addWidget(self.inspect_btn)
+        top.addStretch(1)
+        mode_label = QLabel(t("Mod"))
+        mode_label.setObjectName("muted")
+        top.addWidget(mode_label)
+        top.addWidget(self.mode)
+        bl.addLayout(top)
         self.attach_bar = AttachmentBar()
         bl.addWidget(self.attach_bar)
         self.prompt = PromptEdit()
@@ -222,6 +239,8 @@ class AssistantWindow(QWidget):
         c.notice.connect(lambda kind, text: self._add(NoteRow(text, kind)))
         c.busy_changed.connect(self._set_busy)
         c.user_attachment.connect(self._on_attachment)
+        c.inspected.connect(self._on_inspected)
+        self.inspect_btn.clicked.connect(lambda on: self.ctl.toggle_inspect(on, self.ws_label.text()))
         self.backend.currentIndexChanged.connect(self._on_backend_changed)
         self.key_btn.clicked.connect(self._open_keys)
         self.ws_btn.clicked.connect(self._pick_workspace)
@@ -247,6 +266,7 @@ class AssistantWindow(QWidget):
         i = self.backend.findData(s.value("backend", "claude_code"))
         self.backend.setCurrentIndex(max(i, 0))
         self.effort.setCurrentText(s.value("effort", "high"))
+        self.mode.setCurrentIndex(max(self.mode.findData(s.value("work_mode", "auto")), 0))
         self._on_backend_changed()
         on_top = s.value("on_top", False, type=bool)
         self.pin_btn.setChecked(on_top)
@@ -267,6 +287,7 @@ class AssistantWindow(QWidget):
         s.setValue(f"model/{self.backend.currentData()}", self._model_value())
         s.setValue("workspace", self.ws_label.text())
         s.setValue("effort", self.effort.currentText())
+        s.setValue("work_mode", self.mode.currentData())
         s.setValue("on_top", self.pin_btn.isChecked())
         s.setValue("geometry", self.saveGeometry())
 
@@ -385,7 +406,8 @@ class AssistantWindow(QWidget):
             self._attachments = []
             self.attach_bar.set_paths([])
         self._cur_text = None
-        self.ctl.send(text, self.cb_view.isChecked(), self.cb_sel.isChecked(), images=uploads)
+        self.ctl.send(text, self.cb_view.isChecked(), self.cb_sel.isChecked(), images=uploads,
+                      mode=self.mode.currentData())
 
     # =========================================================== fotoğraflar
     def _attach_dir(self) -> Path:
@@ -428,7 +450,13 @@ class AssistantWindow(QWidget):
             self._last_user.add_attachments(images, context)
             self._scroll_bottom()
 
+    def _on_inspected(self, data):
+        self.inspect_btn.setChecked(data is not None)
+        if data is not None:
+            self._add(NoteRow(labels.inspection_html(data), "info"))
+
     def _set_busy(self, busy: bool):
+        self.inspect_btn.setEnabled(not busy)
         self.send_btn.setText("■" if busy else "↑")
         self.send_btn.setObjectName("stop" if busy else "send")
         self.send_btn.setToolTip(t("Durdur") if busy else t("Gönder"))

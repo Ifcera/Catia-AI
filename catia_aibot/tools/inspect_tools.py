@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pywintypes
 
+from ..catia import inspection
 from ..catia.errors import ToolError, com_error_text
 from ..catia.measure import TMP_SET, body_properties, body_volume_mm3, bounding_box, mass_properties, min_distance
 from ..catia.session import CatiaSession, norm, r3, vec3
@@ -51,7 +52,7 @@ def get_design_state(s: CatiaSession, document=None, include_volumes=True):
     sets = []
     for i in range(1, part.HybridBodies.Count + 1):
         hb = part.HybridBodies.Item(i)
-        if hb.Name == TMP_SET:
+        if hb.Name in (TMP_SET, inspection.SET_NAME):
             continue
         sets.append({"name": hb.Name, "items": [hb.HybridShapes.Item(j).Name for j in range(1, hb.HybridShapes.Count + 1)]})
     try:
@@ -96,6 +97,23 @@ def measure(s: CatiaSession, document=None, body=None, bbox=True, mass=False):
     if mass:
         out.update(mass_properties(s, doc, b))
     return out
+
+
+@tool(
+    "inspect_part",
+    """Parçanın ölçü dökümü: dış ölçü, yüzeyler (harf A, B…; genişlik, yükseklik, merkez), delikler (çap, derinlik, soldan/alttan konum), silindirler, radyüsler. Harfler yüzey seçici olarak kullanılabilir. show=true/false ölçüleri CATIA'da parçanın üzerinde gösterir/kaldırır (yalnız kullanıcı isterse).""",
+    {"properties": {"document": DOC_PROP, "body": BODY_PROP, "show": {"type": "boolean"}}},
+    mutating=False,
+    category="inspect",
+)
+def inspect_part(s: CatiaSession, document=None, body=None, show=None):
+    doc, part = s.part_document(document)
+    if show is False:
+        return {"document": doc.Name, "shown": False, "removed": inspection.clear(s, doc)}
+    b = s.body(part, body)
+    if show:
+        return {"document": doc.Name, "body": b.Name, "shown": True, **inspection.show(s, doc, part, b)}
+    return {"document": doc.Name, "body": b.Name, **inspection.report(inspection.analyze(s, doc, part, b))}
 
 
 def _target_ref(s: CatiaSession, doc, part, spec: dict):
@@ -247,6 +265,8 @@ def capture(s: CatiaSession, views: list[str], document=None, max_size=800, rest
                 sight, up = VIEWS[v]
                 vp.PutSightDirection(tuple(norm(sight)))
                 vp.PutUpDirection(tuple(_ortho_up(sight, up)))
+                if s.inspected:
+                    inspection.avoid_square_view(s)
                 viewer.Reframe()
             viewer.Update()
             raw = out_dir / f"_raw_{int(time.time() * 1000)}.jpg"

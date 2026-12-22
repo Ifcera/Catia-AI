@@ -50,6 +50,9 @@ class CatiaSession:
         self._created: list[list] = []
         # Asistanın bu oturumda açtığı/oluşturduğu belgeler
         self.own_docs: set[str] = set()
+        # İnceleme: belge -> {harf: yüzey kimliği}; ölçüleri o an gösterilen belge
+        self.face_letters: dict[str, dict[str, str]] = {}
+        self.inspected: str | None = None
         # Asistanın kurduğu sketch öğe adları: (belge, sketch) -> {"elements": {...}, "dof": int}
         self.sketch_meta: dict[tuple[str, str], dict] = {}
 
@@ -106,7 +109,7 @@ class CatiaSession:
         """Farklı adla kaydedince belge adı değişir; kimlikler (F1, E1…) ve sketch bilgisi yeni ada taşınır."""
         if old == new:
             return
-        for d in (self.topo_ids, self.topo_counters):
+        for d in (self.topo_ids, self.topo_counters, self.face_letters):
             if old in d:
                 d[new] = d.pop(old)
         for key in [k for k in self.sketch_meta if k[0] == old]:
@@ -122,6 +125,9 @@ class CatiaSession:
         """Kapanan belgenin bilgilerini siler (aynı adla açılan başka bir belgeye karışmasın)."""
         self.topo_ids.pop(name, None)
         self.topo_counters.pop(name, None)
+        self.face_letters.pop(name, None)
+        if self.inspected == name:
+            self.inspected = None
         for key in [k for k in self.sketch_meta if k[0] == name]:
             del self.sketch_meta[key]
         self._created = [r for r in self._created if r[0] != name]

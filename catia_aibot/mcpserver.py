@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import secrets
 import threading
 import time
@@ -26,6 +25,7 @@ import uvicorn
 from mcp import types as T
 from mcp.server.lowlevel import Server
 
+from .agent.message import plan_blocked_result, tool_result_text
 from .agent.prompts import AGENT_TOOLS
 from .tools import CatiaTools
 
@@ -50,13 +50,15 @@ class _BearerAuth:
 
 class CatiaMcpServer:
     def __init__(self, tools: CatiaTools, host: str = "127.0.0.1", port: int = 0,
-                 on_event: Callable[[str, dict], None] | None = None, image_max_size: int = 768):
+                 on_event: Callable[[str, dict], None] | None = None, image_max_size: int = 768,
+                 max_result_chars: int = 12000):
         self.tools = tools
+        self.max_result_chars = max_result_chars
         self.host, self.port = host, port
         self.on_event = on_event or (lambda kind, data: None)
         self.image_max_size = image_max_size
         self.token = secrets.token_urlsafe(32)
-        self.last_plan: dict | None = None
+        self.last_plan: dict | None = None  # doluysa plan onay bekliyor; yeni kullanıcı mesajı temizler
         self.calls = 0
         specs = tools.specs() + list(AGENT_TOOLS.values())
         self._specs = {s["name"]: s for s in specs}
@@ -87,6 +89,8 @@ class CatiaMcpServer:
         spec = self._specs.get(name)
         if spec is None:
             data = {"ok": False, "error": f"Bilinmeyen araç: {name}"}
+        elif self.last_plan is not None:
+            data = plan_blocked_result()
         else:
             try:
                 jsonschema.validate(args, spec["input_schema"])
@@ -110,7 +114,7 @@ class CatiaMcpServer:
                     data = {"ok": False, "error": f"Araç çalıştırılamadı: {exc.__class__.__name__}: {exc}"}
         self.on_event("tool_result", {"id": call_id, "name": name, "ok": bool(data.get("ok")), "data": data,
                                       "images": [str(p) for p in images], "seconds": round(time.monotonic() - t0, 2)})
-        content: list[Any] = [T.TextContent(type="text", text=json.dumps(data, ensure_ascii=False, default=str))]
+        content: list[Any] = [T.TextContent(type="text", text=tool_result_text(data, self.max_result_chars))]
         for p in images:
             try:
                 b64 = base64.standard_b64encode(Path(p).read_bytes()).decode("ascii")

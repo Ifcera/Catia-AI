@@ -47,7 +47,7 @@ class _Op:
     def track(self, obj, label: str | None = None):
         name = obj.Name
         self.s.journal.record(label or f"{name} sil", lambda d=self.doc, o=obj: self.s.delete_objects(d, [o]))
-        self.s.created.add((self.doc.Name, name))
+        self.s.mark_created(self.doc, obj)
         return obj
 
     def finish(self, feat, expect: str | None = None, extra: dict | None = None) -> dict:
@@ -536,7 +536,7 @@ def new_body(s, document=None, name=None):
     if name:
         b.Name = name
     part.InWorkObject = b
-    s.created.add((doc.Name, b.Name))
+    s.mark_created(doc, b)
     return {"body": b.Name}
 
 
@@ -584,6 +584,7 @@ def create_plane(s, base, offset, document=None, body=None, name=None):
     pl = part.HybridShapeFactory.AddNewPlaneOffset(ref, float(abs(offset)), offset < 0)
     hb.AppendHybridShape(pl)
     s.journal.record(f"{pl.Name} sil", lambda d=doc, o=pl: s.delete_objects(d, [o]))
+    s.mark_created(doc, pl)
     if name:
         pl.Name = name
     try:
@@ -670,12 +671,12 @@ def set_parameter(s, name, value, document=None):
 )
 def delete_feature(s, name, document=None):
     doc, part = s.part_document(document)
-    if (doc.Name, name) not in s.created:
+    if not s.is_created(doc, name):
         raise ToolError(f"'{name}' asistan tarafından oluşturulmadı; silinmesine izin yok.",
                         hint="Geçici olarak kapatmak için set_feature_active(active=false) kullanın.")
     obj = s.find_object(part, name)
     s.delete_objects(doc, [obj])
-    s.created.discard((doc.Name, name))
+    s.journal.note_irreversible(f"{name} silindi")
     failing = s.update(part)
     return {"deleted": name, "update_errors": failing, "note": "Silme geri alınamaz."}
 

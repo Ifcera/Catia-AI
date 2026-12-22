@@ -141,17 +141,18 @@ class AgentController(QObject):
         self.agent = None
 
     # -------------------------------------------------------------- tur
-    def send(self, text: str, attach_view: bool, attach_selection: bool, images: list[str] | None = None) -> None:
+    def send(self, text: str, attach_view: bool, attach_selection: bool, images: list[str] | None = None,
+             mode: str | None = None) -> None:
         if self.busy or self.agent is None:
             return
         self._set_busy(True)
-        _thread(self._send, text, attach_view, attach_selection, list(images or []))
+        _thread(self._send, text, attach_view, attach_selection, list(images or []), mode)
 
     def _set_busy(self, v: bool):
         self.busy = v
         self.busy_changed.emit(v)
 
-    def _send(self, text, attach_view, attach_selection, uploads):
+    def _send(self, text, attach_view, attach_selection, uploads, mode=None):
         try:
             images, context = list(uploads), None
             if attach_view:
@@ -166,7 +167,7 @@ class AgentController(QObject):
                 if context is None:
                     self.notice.emit("info", t("CATIA'da seçili öğe yok; seçim eklenmedi."))
             self.user_attachment.emit(images, context or "")
-            result = self.agent.send(text, images=images or None, context=context)
+            result = self.agent.send(text, images=images or None, context=context, mode=mode)
         except Exception as exc:  # noqa: BLE001
             result = TurnResult("error", error=f"{exc.__class__.__name__}: {exc}")
             self.event.emit(AgentEvent("error", {"message": result.error}))
@@ -192,6 +193,8 @@ class AgentController(QObject):
                     self.notice.emit("error", t("'{g}' kısmen geri alındı; hatalar: {e}").format(g=res["group"], e=res["errors"][:3]))
                 else:
                     self.notice.emit("ok", t("'{g}' geri alındı ({n} işlem).").format(g=res["group"], n=len(res["undone"])))
+                if res.get("irreversible"):
+                    self.notice.emit("info", t("Geri alınamayanlar: {x}").format(x=", ".join(res["irreversible"][:5])))
             finally:
                 self._set_busy(False)
         _thread(work)

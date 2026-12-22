@@ -1,6 +1,8 @@
 """OpenAI ve Gemini sağlayıcıları — sahte istemcilerle (ağ ve ücret yok)."""
 from __future__ import annotations
 
+import pytest
+
 import json
 from types import SimpleNamespace as NS
 
@@ -195,3 +197,18 @@ def test_gemini_client_has_timeout_and_retry():
     opts = c._api_client._http_options
     assert opts.timeout == int(REQUEST_TIMEOUT_S * 1000)
     assert opts.retry_options.attempts == 3 and 503 in opts.retry_options.http_status_codes
+
+
+def test_openai_stream_error_without_status_is_readable():
+    """Kredi bitince hata akışın içinde, HTTP kodu olmadan gelir (2026-11-29'da ham hata dökümü görünmüştü)."""
+    import openai
+    from types import SimpleNamespace
+
+    from catia_aibot.agent.providers import OpenAIProvider, ProviderError
+
+    def boom(**kw):
+        raise openai.APIError("You have no credits remaining.", None, body=None)
+
+    p = OpenAIProvider(None, None, client=SimpleNamespace(responses=SimpleNamespace(stream=boom)))
+    with pytest.raises(ProviderError, match="kredi kalmamış"):
+        p.step("s", [], lambda *a, **k: None, lambda: False)

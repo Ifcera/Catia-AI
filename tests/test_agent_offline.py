@@ -253,3 +253,27 @@ def test_fallbacks_can_be_disabled(tmp_path):
     agent, _, client, _ = make(tmp_path, [msg(text("ok"))], use_fallbacks=False)
     agent.send("x")
     assert "fallbacks" not in client.calls[0] and "betas" not in client.calls[0]
+
+
+def test_tools_in_same_reply_as_plan_wait_for_approval(tmp_path):
+    plan = {"summary": "x", "parts": []}
+    agent, tools, _, _ = make(tmp_path, [
+        msg(tool_use(1, "present_plan", plan), tool_use(2, "new_part", {"name": "A"}), stop="tool_use")])
+    assert agent.send("yap").status == "plan"
+    assert tools.called == []
+    check_history_valid(agent.messages)
+    assert "onay" in agent.messages[-1]["content"][1]["content"][0]["text"]
+
+
+def test_images_are_described_by_what_they_are(tmp_path):
+    """Kullanıcının fotoğrafı 'CATIA görünümü' diye tanıtılmamalı; dosya yolu blueprint araçları için verilir."""
+    for d in ("attachments", "captures"):
+        (tmp_path / d).mkdir()
+        Image.new("RGB", (8, 8)).save(tmp_path / d / "a.jpg")
+    agent, _, _, _ = make(tmp_path, [msg(text("ok"))])
+    agent.send("çiz", images=[str(tmp_path / "attachments" / "a.jpg"), str(tmp_path / "captures" / "a.jpg")], mode="deep")
+    pre = agent.messages[0]["content"][0]["text"]
+    lines = [x for x in pre.splitlines() if x.startswith("[Görsel")]
+    assert "referans" in lines[0] and "attachments/a.jpg" in lines[0] and "CATIA görünümü" not in lines[0]
+    assert "CATIA görünümü" in lines[1]
+    assert "Çalışma modu: Derin" in pre

@@ -49,7 +49,11 @@ class CatiaTools:
 
     def run(self, fn, *args, timeout: float | None = 300):
         """Oturumla birlikte keyfi bir fonksiyonu COM iş parçacığında çalıştırır: fn(session, *args)."""
-        return self.thread.call(fn, self.session, *args, timeout=timeout)
+        def work(s, *a):
+            with s.quiet_file_alerts():
+                return fn(s, *a)
+
+        return self.thread.call(work, self.session, *args, timeout=timeout)
 
     def begin_message(self, label: str) -> None:
         self.thread.call(self.session.journal.begin, label)
@@ -59,13 +63,14 @@ class CatiaTools:
 
     def undo_last_message(self) -> dict:
         def _undo(s: CatiaSession):
-            label, undone, errors = s.journal.undo_last()
+            with s.quiet_file_alerts():
+                label, undone, errors = s.journal.undo_last()
             for i in range(1, s.app.Documents.Count + 1):
                 try:
                     s.app.Documents.Item(i).Part.Update()
                 except Exception:  # noqa: BLE001
                     pass
-            return {"group": label, "undone": undone, "errors": errors}
+            return {"group": label, "undone": undone, "errors": errors, "irreversible": s.journal.last_irreversible}
 
         return self.thread.call(_undo, self.session)
 

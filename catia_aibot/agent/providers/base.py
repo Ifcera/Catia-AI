@@ -29,6 +29,10 @@ RETRY_STATUS = (429, 500, 502, 503, 504)
 
 def http_error_text(provider: str, code, message, model: str) -> str:
     msg = str(message)[:300]
+    low = msg.lower()
+    if "credit" in low or "insufficient_quota" in low or "billing" in low:
+        return (f"{provider}: API hesabınızda kredi kalmamış. API, aboneliklerden (ör. ChatGPT Plus, Claude Pro) ayrı "
+                "ücretlendirilir; sağlayıcının faturalandırma sayfasından kredi ekleyin ya da başka bir sağlayıcı seçin.")
     if code == 503:
         return (f"{provider}: '{model}' modeli şu an yoğun (503, birkaç kez denendi). Bu sağlayıcı tarafında geçici bir "
                 "durum; birkaç dakika sonra tekrar deneyin ya da başka bir model/sağlayıcı seçin.")
@@ -40,7 +44,7 @@ def http_error_text(provider: str, code, message, model: str) -> str:
         return f"{provider}: anahtar geçersiz ya da bu modele yetkisi yok ({code}). Anahtarı kontrol edin."
     if code == 404:
         return f"{provider}: '{model}' modeli bulunamadı ya da artık sunulmuyor (404). Başka bir model seçin."
-    return f"{provider} API hatası ({code}): {msg}"
+    return f"{provider} API hatası{f' ({code})' if code else ''}: {msg}"
 
 
 def transport_error_text(provider: str, exc: Exception) -> str:

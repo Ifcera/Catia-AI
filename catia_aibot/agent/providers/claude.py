@@ -84,6 +84,8 @@ class ClaudeProvider(Provider):
                 raise ProviderError(http_error_text("Claude", exc.status_code, getattr(exc, "message", exc), self.model)) from None
             except anthropic.APIConnectionError as exc:  # APITimeoutError dahil
                 raise ProviderError(transport_error_text("Claude", exc)) from None
+            except anthropic.APIError as exc:  # akış içinde gelen, HTTP kodu taşımayan hata
+                raise ProviderError(http_error_text("Claude", None, getattr(exc, "message", exc), self.model)) from None
         u = resp.usage
         usage = StepUsage(getattr(u, "input_tokens", 0) or 0, getattr(u, "output_tokens", 0) or 0,
                           getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0)

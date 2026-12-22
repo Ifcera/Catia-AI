@@ -56,7 +56,7 @@ def evaluate(expr: str | float | int, names: dict[str, Any]) -> float:
         if isinstance(n, ast.Expression):
             return ev(n.body)
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
-            return n.value
+            return float(n.value)  # tamsayı üsleri sınırsız büyüyüp kilitlenmesin
         if isinstance(n, ast.Name):
             if n.id not in env:
                 raise ExprError(f"Bilinmeyen ad '{n.id}' ({expr!r}).")
@@ -99,7 +99,12 @@ def evaluate(expr: str | float | int, names: dict[str, Any]) -> float:
             return fn(*[ev(a) for a in n.args])
         raise ExprError(f"İzin verilmeyen ifade öğesi: {type(n).__name__} ({expr!r}).")
 
-    v = ev(tree)
+    try:
+        v = ev(tree)
+    except (ZeroDivisionError, OverflowError, ValueError, TypeError) as exc:
+        if isinstance(exc, ExprError):
+            raise
+        raise ExprError(f"Hesaplanamadı: {expr!r} ({exc})") from None
     if isinstance(v, bool):
         return float(v)
     if not isinstance(v, (int, float)) or v != v or abs(v) > 1e9:

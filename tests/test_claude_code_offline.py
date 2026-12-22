@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 from mcp import ClientSession
@@ -15,7 +17,7 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 
 from catia_aibot.agent.claude_code import ClaudeCodeAgent
 from catia_aibot.mcpserver import CatiaMcpServer
-from catia_aibot.tools import REGISTRY
+from catia_aibot.tools import REGISTRY, ToolResult
 
 from test_agent_offline import FakeTools
 
@@ -73,6 +75,22 @@ def test_mcp_present_plan_recorded(server):
     assert any(k == "plan" for k, _ in server.events)
 
 
+def test_mcp_blocks_tools_until_plan_is_answered(server):
+    """Plan gösterildikten sonra model devam etmeye kalkarsa araç çalışmaz; yeni kullanıcı mesajı kilidi açar."""
+    server.handle_call("present_plan", {"summary": "s", "parts": []})
+    r = server.handle_call("new_part", {"name": "A"})
+    assert r.is_error and "onay" in r.content[0].text and server.tools.called == []
+    server.last_plan = None  # ClaudeCodeAgent.send() her yeni mesajda böyle temizler
+    assert not server.handle_call("new_part", {"name": "A"}).is_error
+
+
+def test_mcp_long_results_are_truncated(server, monkeypatch):
+    server.max_result_chars = 200
+    monkeypatch.setattr(server.tools, "call", lambda n, a: ToolResult({"ok": True, "faces": ["x" * 50] * 50}))
+    d = json.loads(server.handle_call("list_topology", {}).content[0].text)
+    assert d["truncated"] and len(d["partial"]) == 200
+
+
 def test_mcp_rejects_requests_without_token(server):
     req = urllib.request.Request(server.url, data=b"{}", method="POST", headers={"Content-Type": "application/json"})
     with pytest.raises(urllib.error.HTTPError) as ei:
@@ -101,9 +119,13 @@ def test_command_line_locks_down_tools(bridge):
     assert "--strict-mcp-config" in cmd and cmd[cmd.index("--setting-sources") + 1] == ""
     assert cmd[cmd.index("--allowedTools") + 1] == "mcp__catia"
     assert cmd[cmd.index("--permission-prompts") + 1] == "none"
-    cfg = json.loads(cmd[cmd.index("--mcp-config") + 1])
+    cfg = json.loads(Path(cmd[cmd.index("--mcp-config") + 1]).read_text(encoding="utf-8"))
     assert cfg["mcpServers"]["catia"]["url"] == bridge.mcp.url
     assert cfg["mcpServers"]["catia"]["headers"]["Authorization"] == f"Bearer {bridge.mcp.token}"
+    # rehber ve belirteç komut satırında değil, dosyada: claude.cmd (npm) komutu 8191 karakterle sınırlı
+    line = subprocess.list2cmdline(cmd)
+    assert len(line) < 4000 and bridge.mcp.token not in line
+    assert "CATIA V5 modelleme rehberi" in Path(cmd[cmd.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
     assert "--session-id" in cmd and "--resume" not in cmd
     bridge._session_started = True
     assert "--resume" in bridge._cmd()  # durdurma sonrası aynı oturum sürer

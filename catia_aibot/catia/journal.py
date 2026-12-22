@@ -27,12 +27,14 @@ class UndoAction:
 class Group:
     label: str
     actions: list[UndoAction] = field(default_factory=list)
+    irreversible: list[str] = field(default_factory=list)  # geri alınamayan işler (silme, belge kapatma…)
 
 
 class Journal:
     def __init__(self):
         self.groups: list[Group] = []
         self.current: Group | None = None
+        self.last_irreversible: list[str] = []  # son geri almada geri ALINAMAYAN işler
 
     # --- gruplar -----------------------------------------------------------
     def begin(self, label: str) -> None:
@@ -41,7 +43,7 @@ class Journal:
         self.current = Group(label)
 
     def end(self) -> None:
-        if self.current is not None and self.current.actions:
+        if self.current is not None and (self.current.actions or self.current.irreversible):
             self.groups.append(self.current)
         self.current = None
 
@@ -55,6 +57,9 @@ class Journal:
     def record(self, description: str, fn: Callable[[], None]) -> None:
         self._active().actions.append(UndoAction(description, fn))
 
+    def note_irreversible(self, description: str) -> None:
+        self._active().irreversible.append(description)
+
     def savepoint(self) -> int:
         return len(self._active().actions)
 
@@ -66,7 +71,8 @@ class Journal:
 
     def undo_last(self) -> tuple[str | None, list[str], list[str]]:
         """Son grubu (açık grup boş değilse onu) geri alır."""
-        if self.current is not None and self.current.actions:
+        self.last_irreversible = []
+        if self.current is not None and (self.current.actions or self.current.irreversible):
             g = self.current
             self.current = None
         elif self.groups:
@@ -74,6 +80,7 @@ class Journal:
         else:
             return None, [], []
         undone, errors = self._apply(g.actions)
+        self.last_irreversible = list(g.irreversible)
         return g.label, undone, errors
 
     @staticmethod

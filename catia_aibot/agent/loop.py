@@ -25,6 +25,7 @@ import jsonschema
 from ..tools import CatiaTools
 from .config import AgentConfig, Usage
 from .keys import get_api_key
+from .message import plan_blocked_result, preamble, tool_result_text
 from .prompts import AGENT_TOOLS, system_prompt
 from .providers import Provider, ProviderError, StopRequested, ToolCall, ToolOutput, make_provider
 
@@ -139,31 +140,20 @@ class Agent:
         return r.data, r.data, list(r.images)
 
     def _output(self, call: ToolCall, data: dict, images: list[Path]) -> ToolOutput:
-        text = json.dumps(data, ensure_ascii=False, default=str)
-        limit = self.config.max_tool_result_chars
-        if len(text) > limit:
-            text = json.dumps({"ok": data.get("ok", True), "truncated": True,
-                               "partial": text[:limit], "note": f"Sonuç {len(text)} karakterdi; daha dar filtreyle tekrar isteyin."},
-                              ensure_ascii=False)
+        text = tool_result_text(data, self.config.max_tool_result_chars)
         return ToolOutput(call, text, images, is_error=not data.get("ok", True))
 
     # ------------------------------------------------------------------- tur
-    def send(self, text: str, images: list[str] | None = None, context: str | None = None) -> TurnResult:
+    def send(self, text: str, images: list[str] | None = None, context: str | None = None,
+             mode: str | None = None) -> TurnResult:
         if self.busy:
             raise RuntimeError("Agent zaten çalışıyor.")
         self.busy = True
         self._stop.clear()
-        pre = []
-        if self._first_message:
-            ws = self.tools.run(lambda s: str(s.workspace) if s.workspace else "(seçilmedi)")
-            pre.append(f"[Ortam: CATIA V5 R20. Çalışma klasörü: {ws}. Tarih: {time.strftime('%Y-%m-%d')}.]")
-            self._first_message = False
-        pre.extend(self._pending_notes)
+        ws = self.tools.run(lambda s: str(s.workspace) if s.workspace else "")
+        pre = preamble(ws, images, context, self._pending_notes, self._first_message, mode)
+        self._first_message = False
         self._pending_notes = []
-        if context:
-            pre.append(f"[CATIA'da seçili öğeler (kullanıcı bağlam olarak ekledi): {context}]")
-        if images:
-            pre.append("[Ekteki görüntü kullanıcının o anki CATIA görünümüdür.]")
         self.provider.add_user(pre, [Path(p) for p in images or []], text)
         self.tools.begin_message(text[:60])
         self.emit("turn_start", text=text, provider=self.provider.name, model=self.provider.model)
@@ -220,6 +210,9 @@ class Agent:
                     stopped = True
                     outputs.append(ToolOutput(call, json.dumps({"ok": False, "error": "Kullanıcı durdurdu; araç çalıştırılmadı."},
                                                                ensure_ascii=False), [], True))
+                    continue
+                if plan is not None:  # plan gösterildi: onay gelmeden aynı yanıttaki başka araç çalışmaz
+                    outputs.append(ToolOutput(call, json.dumps(plan_blocked_result(), ensure_ascii=False), [], True))
                     continue
                 self.emit("tool_call", id=call.id, name=call.name, input=call.input)
                 t0 = time.monotonic()

@@ -1,6 +1,10 @@
 """Belge araçları: yeni parça, aç, kaydet, STEP, listele, etkinleştir, kapat."""
 from __future__ import annotations
 
+import shutil
+import time
+from pathlib import Path
+
 import pywintypes
 
 from ..catia.errors import ToolError, com_error_text
@@ -45,6 +49,8 @@ def new_part(s: CatiaSession, name: str):
     except pywintypes.com_error as exc:
         raise ToolError(f"Parça numarası '{name}' verilemedi: {com_error_text(exc)}",
                         hint="Boşluk ve özel karakter içermeyen bir ad deneyin.") from None
+    s.forget_document(doc.Name)
+    s.own_docs.add(doc.Name)
     return {"document": doc.Name, "part_number": name, "bodies": ["PartBody"], "planes": ["XY", "YZ", "ZX"]}
 
 
@@ -58,6 +64,8 @@ def new_product(s: CatiaSession, name: str):
     doc = s.app.Documents.Add("Product")
     s.journal.record(f"{doc.Name} belgesini kapat", lambda d=doc: _close_quietly(d))
     doc.Product.PartNumber = name
+    s.forget_document(doc.Name)
+    s.own_docs.add(doc.Name)
     return {"document": doc.Name, "part_number": name}
 
 
@@ -106,17 +114,36 @@ def activate_document(s: CatiaSession, document: str):
 )
 def open_document(s: CatiaSession, filename: str):
     p = s.resolve_path(filename, must_exist=True)
+    docs = s.app.Documents
+    already = {docs.Item(i).Name for i in range(1, docs.Count + 1)}
     try:
-        doc = s.app.Documents.Open(str(p))
+        doc = docs.Open(str(p))
     except pywintypes.com_error as exc:
         raise ToolError(f"Açılamadı: {com_error_text(exc)}") from None
-    s.journal.record(f"{doc.Name} belgesini kapat", lambda d=doc: _close_quietly(d))
+    if doc.Name not in already:  # zaten açıksa kullanıcınındır: geri almada kapatılmaz
+        s.forget_document(doc.Name)
+        s.own_docs.add(doc.Name)
+        s.journal.record(f"{doc.Name} belgesini kapat", lambda d=doc: _close_quietly(d))
     return {"document": doc.Name, "path": str(p)}
+
+
+def _backup_other(s: CatiaSession, doc, target: Path) -> Path | None:
+    """Hedefte bu belgenin kendisi olmayan bir dosya varsa üzerine yazmadan önce kopyasını alır."""
+    if not target.exists():
+        return None
+    try:
+        if Path(doc.FullName).resolve() == target:
+            return None  # aynı belgenin yeniden kaydı
+    except (pywintypes.com_error, OSError):
+        pass
+    dst = s.resolve_path(f"yedekler/{target.stem}_{time.strftime('%Y%m%d_%H%M%S')}{target.suffix}")
+    shutil.copy2(target, dst)
+    return dst
 
 
 @tool(
     "save_document",
-    """Belgeyi çalışma klasörüne kaydeder (üzerine yazar); export: ['stl','step'] aynı çağrıda dışa aktarır.""",
+    """Belgeyi çalışma klasörüne kaydeder (aynı adlı BAŞKA bir dosya varsa önce yedekler/ altına kopyalanır); export: ['stl','step'] aynı çağrıda dışa aktarır.""",
     {"properties": {"document": DOC_PROP, "filename": {"type": "string"},
                     "export": {"type": "array", "items": {"enum": ["stl", "step"]}}}},
     mutating=False,
@@ -131,12 +158,17 @@ def save_document(s: CatiaSession, document: str | None = None, filename: str | 
         except pywintypes.com_error:
             filename = doc.Name
     p = s.resolve_path(filename, suffixes=(ext,))
+    backup = _backup_other(s, doc, p)
+    old_name = doc.Name
     try:
         doc.SaveAs(str(p))
     except pywintypes.com_error as exc:
         raise ToolError(f"Kaydedilemedi: {com_error_text(exc)}",
                         hint="Dosya başka bir programda açık olabilir ya da ad geçersiz.") from None
+    s.rename_document(old_name, doc.Name)
     out = {"document": doc.Name, "path": str(p)}
+    if backup:
+        out["backup_of_previous_file"] = str(backup)
     for fmt in export or []:
         stem = str(p.with_suffix(""))
         r = export_stl(s, stem + ".stl", doc.Name) if fmt == "stl" else export_step(s, stem + ".stp", doc.Name)
@@ -195,13 +227,26 @@ def export_step(s: CatiaSession, filename: str, document: str | None = None):
 
 @tool(
     "close_document",
-    "Bir belgeyi kaydetmeden kapatır. Geri alınamaz; kaydedilmemiş değişiklikler kaybolur.",
-    {"properties": {"document": DOC_PROP}, "required": ["document"]},
+    "Bir belgeyi kapatır (geri alınamaz). Kaydedilmemiş değişiklik varsa reddeder; kullanıcı açıkça istediyse "
+    "discard_changes=true. Kullanıcının kendi açtığı kaydedilmemiş belge hiçbir zaman kapatılmaz.",
+    {"properties": {"document": DOC_PROP, "discard_changes": {"type": "boolean"}}, "required": ["document"]},
     mutating=False,
     category="document",
 )
-def close_document(s: CatiaSession, document: str):
+def close_document(s: CatiaSession, document: str, discard_changes: bool = False):
     doc = s.document(document)
     name = doc.Name
+    try:
+        saved = bool(doc.Saved)
+    except (pywintypes.com_error, AttributeError):
+        saved = False  # bilinmiyorsa güvenli taraf
+    if not saved and name not in s.own_docs:
+        raise ToolError(f"'{name}' kullanıcının açtığı bir belge ve kaydedilmemiş değişiklikleri var; kapatılmadı.",
+                        hint="Kullanıcıdan belgeyi kendisinin kaydedip kapatmasını isteyin.")
+    if not saved and not discard_changes:
+        raise ToolError(f"'{name}' kaydedilmemiş; kapatılırsa değişiklikler kaybolur.",
+                        hint="Önce save_document çağırın ya da kullanıcı açıkça istediyse discard_changes=true verin.")
     doc.Close()
+    s.forget_document(name)
+    s.journal.note_irreversible(f"{name} belgesi kapatıldı")
     return {"closed": name}

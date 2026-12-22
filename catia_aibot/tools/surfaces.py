@@ -49,6 +49,7 @@ class _Wire:
             except pywintypes.com_error:
                 pass
         self.s.journal.record(f"{obj.Name} sil", lambda d=self.doc, o=obj: self.s.delete_objects(d, [o]))
+        self.s.mark_created(self.doc, obj)
         try:
             self.part.UpdateObject(obj)
         except pywintypes.com_error as exc:

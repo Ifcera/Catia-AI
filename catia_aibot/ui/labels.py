@@ -46,12 +46,14 @@ def input_summary(name: str, args: dict) -> str:
     if name == "new_part":
         return a.get("name", "")
     if name in ("pad", "pocket"):
-        if a.get("through_all"):
-            return f"{a.get('sketch', '')} · {t('sonuna kadar')}"
         v = a.get("length", a.get("depth"))
-        return f"{a.get('sketch', '')}" + (f" · {v} mm" if v is not None else "")
+        size = t("sonuna kadar") if a.get("through_all") else f"{v} mm" if v is not None else ""
+        return " · ".join(x for x in (a.get("sketch"), size) if x)
     if name == "hole":
-        return f"Ø{a.get('diameter')}" + (" · " + t("sonuna kadar") if a.get("through_all") else (f" · {a.get('depth')} mm" if a.get("depth") else ""))
+        dia = f"Ø{a['diameter']}" if a.get("diameter") else (a.get("thread") or {}).get("size", "")
+        n = len(a.get("positions") or [])
+        size = t("sonuna kadar") if a.get("through_all") else f"{a['depth']} mm" if a.get("depth") else ""
+        return " · ".join(x for x in (dia, f"× {n}" if n > 1 else "", size) if x)
     if name in ("fillet", "chamfer"):
         return f"{'R' if name == 'fillet' else ''}{a.get('radius', a.get('length'))} mm"
     if name == "create_sketch":

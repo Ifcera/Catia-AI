@@ -5,6 +5,7 @@ Bu sınıfın tüm metodları COM iş parçacığında (ComThread) çağrılmal�
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from pathlib import Path
 
 import pywintypes
@@ -44,8 +45,11 @@ class CatiaSession:
         # Topoloji kimlikleri: belge adı -> {brep_anahtarı: "F3"} ve sayaçlar
         self.topo_ids: dict[str, dict[str, str]] = {}
         self.topo_counters: dict[str, dict[str, int]] = {}
-        # Asistanın oluşturduğu nesneler: (belge, ad)
-        self.created: set[tuple[str, str]] = set()
+        # Asistanın oluşturduğu nesneler: [belge adı, COM nesnesi]. Ad değil nesne tutulur; feature sonradan
+        # yeniden adlandırılınca (Pad.1 -> Taban) da asistanın kendi nesnesi olarak tanınır.
+        self._created: list[list] = []
+        # Asistanın bu oturumda açtığı/oluşturduğu belgeler
+        self.own_docs: set[str] = set()
         # Asistanın kurduğu sketch öğe adları: (belge, sketch) -> {"elements": {...}, "dof": int}
         self.sketch_meta: dict[tuple[str, str], dict] = {}
 
@@ -62,11 +66,66 @@ class CatiaSession:
             self._app = connect()
         except CatiaNotRunning as exc:
             raise ToolError(str(exc), hint="Kullanıcıdan CATIA'yı açmasını isteyin.") from None
-        try:
-            self._app.DisplayFileAlerts = False
-        except pywintypes.com_error:
-            pass
         return self._app
+
+    @contextmanager
+    def quiet_file_alerts(self):
+        """Dosya uyarılarını yalnızca asistanın işi sürerken kapatır, sonra kullanıcının ayarını geri koyar."""
+        old = None
+        try:
+            app = self.app
+            old = app.DisplayFileAlerts
+            app.DisplayFileAlerts = False
+        except (ToolError, pywintypes.com_error, AttributeError):
+            old = None
+        try:
+            yield
+        finally:
+            if old is not None:
+                try:
+                    app.DisplayFileAlerts = old
+                except pywintypes.com_error:
+                    pass
+
+    # ------------------------------------------------- asistanın kendi nesneleri
+    def mark_created(self, doc, obj) -> None:
+        self._created.append([doc.Name, obj])
+
+    def is_created(self, doc, name: str) -> bool:
+        for dn, obj in self._created:
+            if dn != doc.Name:
+                continue
+            try:
+                if obj.Name == name:
+                    return True
+            except (pywintypes.com_error, AttributeError):
+                continue  # silinmiş nesne
+        return False
+
+    def rename_document(self, old: str, new: str) -> None:
+        """Farklı adla kaydedince belge adı değişir; kimlikler (F1, E1…) ve sketch bilgisi yeni ada taşınır."""
+        if old == new:
+            return
+        for d in (self.topo_ids, self.topo_counters):
+            if old in d:
+                d[new] = d.pop(old)
+        for key in [k for k in self.sketch_meta if k[0] == old]:
+            self.sketch_meta[(new, key[1])] = self.sketch_meta.pop(key)
+        for rec in self._created:
+            if rec[0] == old:
+                rec[0] = new
+        if old in self.own_docs:
+            self.own_docs.discard(old)
+            self.own_docs.add(new)
+
+    def forget_document(self, name: str) -> None:
+        """Kapanan belgenin bilgilerini siler (aynı adla açılan başka bir belgeye karışmasın)."""
+        self.topo_ids.pop(name, None)
+        self.topo_counters.pop(name, None)
+        for key in [k for k in self.sketch_meta if k[0] == name]:
+            del self.sketch_meta[key]
+        self._created = [r for r in self._created if r[0] != name]
+        self.own_docs.discard(name)
 
     def is_connected(self) -> bool:
         try:

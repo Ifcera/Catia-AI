@@ -13,6 +13,7 @@ call() sarmalayıcısı şunları yapar:
 from __future__ import annotations
 
 import traceback
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -42,6 +43,7 @@ class Tool:
     handler: Callable[..., Any]
     mutating: bool = True
     category: str = "part"
+    needs_catia: bool = True  # False: CATIA'ya dokunmaz (ör. blueprint okuma)
     expect: bool = False  # True: girdide 'expect' kabul eder; iş bitince aynı çağrıda beklenti kontrolü yapılır
 
     def anthropic_spec(self) -> dict:
@@ -67,12 +69,14 @@ class Registry:
         args = dict(args or {})
         expect = args.pop("expect", None) if tool.expect else None
         sp = session.journal.savepoint() if tool.mutating else None
-        guard = DialogGuard() if guard_dialogs else None
+        guard = DialogGuard() if guard_dialogs and tool.needs_catia else None
         try:
             if guard:
                 guard.__enter__()
+            quiet = getattr(session, "quiet_file_alerts", None)
             try:
-                out = tool.handler(session, **args)
+                with quiet() if quiet and tool.needs_catia else nullcontext():
+                    out = tool.handler(session, **args)
             finally:
                 if guard:
                     guard.__exit__(None, None, None)
@@ -131,7 +135,8 @@ REGISTRY = Registry()
 EXPECT_PROP = {"type": "object", "description": "Aynı çağrıda kontrol: {volume_mm3, bbox_size, bbox_min, bbox_max, tol_pct, tol_mm}."}
 
 
-def tool(name: str, description: str, schema: dict, mutating: bool = True, category: str = "part", expect: bool = False):
+def tool(name: str, description: str, schema: dict, mutating: bool = True, category: str = "part", expect: bool = False,
+         needs_catia: bool = True):
     """Bir fonksiyonu araç olarak kaydeden dekoratör. expect=True: şemaya 'expect' (aynı çağrıda kontrol) eklenir."""
 
     def deco(fn):
@@ -139,7 +144,7 @@ def tool(name: str, description: str, schema: dict, mutating: bool = True, categ
         full.setdefault("properties", {})
         if expect:
             full["properties"] = {**full["properties"], "expect": EXPECT_PROP}
-        REGISTRY.register(Tool(name, description.strip(), full, fn, mutating, category, expect))
+        REGISTRY.register(Tool(name, description.strip(), full, fn, mutating, category, needs_catia, expect))
         return fn
 
     return deco

@@ -48,6 +48,7 @@ def _add(s: CatiaSession, doc, part, hb, obj, name: str | None = None):
         except pywintypes.com_error:
             pass
     s.journal.record(f"{obj.Name} sil", lambda d=doc, o=obj: s.delete_objects(d, [o]))
+    s.mark_created(doc, obj)
     try:
         part.UpdateObject(obj)
     except pywintypes.com_error as exc:

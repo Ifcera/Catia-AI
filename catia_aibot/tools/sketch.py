@@ -397,6 +397,8 @@ def _shift_elements(elements: list, du: float, dv: float) -> list:
     out = []
     for el in elements or []:
         e = dict(el)
+        if e.get("type") in ("circle", "rectangle") and "center" not in e and "corner" not in e:
+            e["center"] = [0.0, 0.0]  # yazılmayan merkez de eğri başlangıcıdır
         for k in _POINT_KEYS:
             if k in e and isinstance(e[k], list):
                 e[k] = sh(e[k])
@@ -413,8 +415,10 @@ def _shift_elements(elements: list, du: float, dv: float) -> list:
     return out
 
 
-def _run_builder(s, doc, part, sk, meta, elements, constraints, auto):
+def _run_builder(s, doc, part, sk, meta, elements, constraints, auto, created: list | None = None):
     b = _Builder(s, doc, part, sk, meta)
+    if created is not None:
+        b.created = created  # yarıda hata olsa da çağıran neyin eklendiğini bilir
     try:
         for i, el in enumerate(elements or [], start=1):
             b.add_element(el, i + len(meta["elements"]), auto)
@@ -487,9 +491,11 @@ def create_sketch(s: CatiaSession, support, elements: list, document: str | None
         path_uv = [sum(rel[i] * ax[3 + i] for i in range(3)), sum(rel[i] * ax[6 + i] for i in range(3))]
         elements = _shift_elements(elements, *path_uv)
     meta = {"elements": {}, "dof": 0}
+    if path_uv is not None:
+        meta["shift"] = path_uv
     _run_builder(s, doc, part, sk, meta, elements, constraints, auto_constrain)
     s.sketch_meta[(doc.Name, sk.Name)] = meta
-    s.created.add((doc.Name, sk.Name))
+    s.mark_created(doc, sk)
     failing = s.update(part)
     rep = _sketch_report(s, part, sk, meta)
     rep["support"] = sup_desc
@@ -527,9 +533,9 @@ def add_to_sketch(s: CatiaSession, sketch: str, document: str | None = None, ele
     before_geo = sk.GeometricElements.Count
     snapshot = {k: dict(v) for k, v in meta["elements"].items()}
     dof0 = meta.get("dof", 0)
-    b, _ = _run_builder(s, doc, part, sk, meta, elements, constraints, auto_constrain)
+    created: list = []
 
-    def undo(d=doc, sk=sk, created=list(b.created), n_cst=before_cst):
+    def undo(d=doc, sk=sk, created=created, n_cst=before_cst):
         f = sk.OpenEdition()
         try:
             for i in range(sk.Constraints.Count, n_cst, -1):
@@ -538,10 +544,14 @@ def add_to_sketch(s: CatiaSession, sketch: str, document: str | None = None, ele
             pass
         sk.CloseEdition()
         s.delete_objects(d, created)
-        meta["elements"] = snapshot
+        meta["elements"] = {k: dict(v) for k, v in snapshot.items()}
         meta["dof"] = dof0
 
+    # Kayıt ÖNCE: öğelerden biri hata verirse o ana kadar eklenenler de geri alınsın.
     s.journal.record(f"{sk.Name} eklemelerini geri al", undo)
+    if meta.get("shift"):
+        elements = _shift_elements(elements, *meta["shift"])
+    _run_builder(s, doc, part, sk, meta, elements, constraints, auto_constrain, created)
     failing = s.update(part)
     rep = _sketch_report(s, part, sk, meta)
     rep["added_geometry"] = sk.GeometricElements.Count - before_geo

@@ -74,6 +74,8 @@ class OpenAIProvider(Provider):
             raise ProviderError(http_error_text("OpenAI", exc.status_code, getattr(exc, "message", exc), self.model)) from None
         except openai.APIConnectionError as exc:  # APITimeoutError dahil
             raise ProviderError(transport_error_text("OpenAI", exc)) from None
+        except openai.APIError as exc:  # akış içinde gelen hata (ör. kredi bitti): HTTP durum kodu taşımaz
+            raise ProviderError(http_error_text("OpenAI", None, getattr(exc, "message", exc), self.model)) from None
 
         texts, calls, refusal = [], [], ""
         for item in resp.output or []:

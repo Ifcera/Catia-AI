@@ -8,7 +8,7 @@ Kısıtlar (gerçek CLI 2.1.322 ile doğrulandı):
 - `--strict-mcp-config` + `--mcp-config`: yalnızca bu uygulamanın MCP sunucusu yüklenir.
 - `--setting-sources ""`: kullanıcının ayar dosyaları, eklentileri ve hook'ları yüklenmez.
 - `--allowedTools mcp__catia` + `--permission-prompts none`: CATIA araçları onay sormadan çalışır, başka her şey reddedilir.
-- `--system-prompt`: Claude Code'un kodlama odaklı varsayılan prompt'u yerine CATIA modelleme rehberi.
+- `--system-prompt-file`: Claude Code'un kodlama odaklı varsayılan prompt'u yerine CATIA modelleme rehberi.
 
 Durdurma süreci sonlandırır; sonraki mesaj aynı oturumu `--resume` ile sürdürür (konuşma korunur).
 Kullanım claude.ai aboneliğinin limitlerinden düşer; `rate_limit_event` ile 5 saatlik pencere doluluğu bildirilir.
@@ -19,6 +19,7 @@ import json
 import queue
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -29,6 +30,7 @@ from ..mcpserver import SERVER_NAME, CatiaMcpServer
 from ..tools import CatiaTools
 from .config import Usage
 from .loop import AgentEvent, TurnResult
+from .message import preamble
 from .prompts import system_prompt
 from .providers.base import image_b64
 
@@ -89,6 +91,9 @@ class ClaudeCodeAgent:
         self.busy = False
         self.mcp = CatiaMcpServer(tools, on_event=lambda kind, data: self.emit(kind, **data), image_max_size=image_max_size)
         self.mcp.start()
+        # Rehber ve MCP ayarı komut satırına değil dosyaya yazılır: npm kurulumunda (claude.cmd) komut 8191 karakterle
+        # sınırlı, ayrıca belirteç diğer programların görebildiği komut satırında durmaz. Klasör kapanışta silinir.
+        self._run_dir = Path(tempfile.mkdtemp(prefix="catia_aibot_"))
 
     # ------------------------------------------------------------- olaylar
     def emit(self, kind: str, **data) -> None:
@@ -105,12 +110,15 @@ class ClaudeCodeAgent:
     def _cmd(self) -> list[str]:
         if not self.claude:
             raise RuntimeError("Claude Code (claude komutu) bulunamadı.")
+        prompt_file, mcp_file = self._run_dir / "rehber.md", self._run_dir / "mcp.json"
+        prompt_file.write_text(system_prompt() + EXTRA_PROMPT, encoding="utf-8")
+        mcp_file.write_text(json.dumps(self.mcp.claude_mcp_config()), encoding="utf-8")
         cmd = [self.claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                "--include-partial-messages",
-               "--tools", "", "--strict-mcp-config", "--mcp-config", json.dumps(self.mcp.claude_mcp_config()),
+               "--tools", "", "--strict-mcp-config", "--mcp-config", str(mcp_file),
                "--setting-sources", "", "--disable-slash-commands",
                "--allowedTools", f"mcp__{SERVER_NAME}", "--permission-prompts", "none",
-               "--system-prompt", system_prompt() + EXTRA_PROMPT,
+               "--system-prompt-file", str(prompt_file),
                "--effort", self.effort]
         if self.model_choice:
             cmd += ["--model", self.model_choice]
@@ -186,18 +194,14 @@ class ClaudeCodeAgent:
     def close(self) -> None:
         self._kill()
         self.mcp.stop()
+        shutil.rmtree(self._run_dir, ignore_errors=True)
 
     # ------------------------------------------------------------- tur
-    def _user_line(self, text: str, images: list[str] | None, context: str | None) -> str:
-        pre = []
-        if self._first_message:
-            ws = self.tools.run(lambda s: str(s.workspace) if s.workspace else "(seçilmedi)")
-            pre.append(f"[Ortam: CATIA V5 R20. Çalışma klasörü: {ws}. Tarih: {time.strftime('%Y-%m-%d')}.]")
-            self._first_message = False
-        pre += self._pending_notes
+    def _user_line(self, text: str, images: list[str] | None, context: str | None, mode: str | None = None) -> str:
+        ws = self.tools.run(lambda s: str(s.workspace) if s.workspace else "")
+        pre = preamble(ws, images, context, self._pending_notes, self._first_message, mode)
+        self._first_message = False
         self._pending_notes = []
-        if context:
-            pre.append(f"[CATIA'da seçili öğeler (kullanıcı bağlam olarak ekledi): {context}]")
         content = [{"type": "text", "text": "\n".join(pre)}] if pre else []
         for p in images or []:
             data, mime = image_b64(p)
@@ -205,7 +209,8 @@ class ClaudeCodeAgent:
         content.append({"type": "text", "text": text})
         return json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False)
 
-    def send(self, text: str, images: list[str] | None = None, context: str | None = None) -> TurnResult:
+    def send(self, text: str, images: list[str] | None = None, context: str | None = None,
+             mode: str | None = None) -> TurnResult:
         if self.busy:
             raise RuntimeError("Agent zaten çalışıyor.")
         self.busy = True
@@ -219,7 +224,7 @@ class ClaudeCodeAgent:
                 self._needs_restart = False
                 self._start_process()
             proc = self._proc
-            proc.stdin.write(self._user_line(text, images, context) + "\n")
+            proc.stdin.write(self._user_line(text, images, context, mode) + "\n")
             proc.stdin.flush()
             return self._read_turn()
         except (OSError, ValueError, RuntimeError) as exc:

@@ -37,8 +37,9 @@ class FakeAgent:
         self.emit, self.block = emit, block
         self.sent, self.stopped, self.undone = [], False, 0
 
-    def send(self, text, images=None, context=None):
+    def send(self, text, images=None, context=None, mode=None):
         self.sent.append((text, images, context))
+        self.mode = mode
         self.emit(AgentEvent("turn_start", {"text": text}))
         self.emit(AgentEvent("tool_call", {"id": "a", "name": "pad", "input": {"sketch": "Sketch.1", "length": 10}}))
         if self.block:

@@ -240,7 +240,7 @@ def add_component(s: CatiaSession, source: str, document=None, instance_name=Non
             raise ToolError(f"Örnek adı '{instance_name}' verilemedi (aynı ad montajda olabilir).") from None
     if origin is not None:
         set_matrix(inst, [1, 0, 0, 0, 1, 0, 0, 0, 1, *origin])
-    s.created.add((doc.Name, inst.Name))
+    s.mark_created(doc, inst)
     return {"instance": inst.Name, "part_number": inst.PartNumber, "count": prods.Count,
             "position": describe_position(get_matrix(s, inst))}
 
@@ -336,6 +336,7 @@ def add_assembly_constraint(s: CatiaSession, type: str, a: dict, document=None, 
         _update(r)
 
     s.journal.record(f"{cname} kısıtını sil", undo)
+    s.mark_created(doc, cst)
     if name:
         try:
             cst.Name = name
@@ -527,7 +528,7 @@ def check_assembly(s: CatiaSession, document=None, clearance=None, expect_contac
 
 @tool(
     "remove_constraint",
-    "Bir montaj kısıtını siler (bu oturumda eklenenler ya da kullanıcı onaylıysa). Bileşenler yerinde kalır.",
+    "Bu oturumda asistanın eklediği bir montaj kısıtını siler (geri alınamaz). Bileşenler yerinde kalır.",
     {"properties": {"document": PRODUCT_PROP, "name": {"type": "string"}}, "required": ["name"]},
     category="assembly",
 )
@@ -537,6 +538,10 @@ def remove_constraint(s: CatiaSession, name: str, document=None):
     names = [cons.Item(i).Name for i in range(1, cons.Count + 1)]
     if name not in names:
         raise ToolError(f"'{name}' adlı kısıt yok.", hint=f"Kısıtlar: {names}")
+    if not s.is_created(doc, name):
+        raise ToolError(f"'{name}' kısıtını asistan eklemedi; silinmesine izin yok.",
+                        hint="Kullanıcıdan CATIA'da kendisinin silmesini ya da devre dışı bırakmasını isteyin.")
     cons.Remove(name)
+    s.journal.note_irreversible(f"{name} kısıtı silindi")
     err = _update(root)
     return {"removed": name, "update_error": err, "note": "Kısıt silme geri alınamaz; gerekirse yeniden ekleyin."}

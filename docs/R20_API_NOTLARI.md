@@ -97,3 +97,24 @@ Her madde bu makinedeki CATIA'da deneyle doğrulandı (2026-11-12). "Varsayım" 
 - Modal diyalog bekçisi (`DialogGuard`) yazıldı ama testlerde CATIA hiç diyalog açmadığı için gerçek bir diyalogla denenmedi.
 - Counterbored/countersunk delik, kenar seçiciyle pattern yönü, `create_plane` için yüzey tabanı, `open_document` testte çalıştırılmadı.
 - Çakışma lisansı yokken yedek yöntem (bileşenler arası mesafe) gerçek lisanssız ortamda denenmedi.
+
+## GSD yüzeyleri (2026-11-17, gerçek R20'de denendi)
+- `AddNewSpline` + `SetSplineType(0)` + `AddPoint(ref)` → 3D nokta dizisinden spline.
+- `AddNewLoft` (SectionCoupling=1, Relimitation=1) + `AddSectionToLoft(ref, 1, None)` → çok kesitli yüzey; alan makul.
+- `AddNewSymmetry(yüzey, PlaneZX)`, `AddNewJoin(a, b)` + `AddElement`, `AddNewFill` + `AddBound` (4 kenar),
+  `AddNewSweepExplicit(profil, kılavuz)`, `AddNewOffset`, Part Design `AddNewThickSurface` — hepsi update geçti.
+- `AddNewJoin` nesnesinde `SetDistance` yok (AttributeError); `SetConnex` var. Loft 26 kesitle (kılavuzsuz) sorunsuz.
+- Ekran görüntüsünde CATIA "back" görünüşü −Y yönünden yandır (aracın arkası değil); araç önü/arkası için left/right.
+
+## FreeStyle (2026-11-17, gerçek R20'de kontrol edildi)
+- Kurulumdaki 96 tip kütüphanesinin hiçbirinde FreeStyle nesnesi/fabrikası yok; `CATClassATypeLib` boş (tek
+  `foo_CATClassAInterfaces`). FreeStyle eğri/yüzeyleri ve kontrol noktası düzenleme otomasyonla oluşturulamaz.
+- Tezgâh açılabiliyor: `StartWorkbench("FsDWorkbench")` (geri: `"PrtCfg"`; bazen ikinci çağrı gerekiyor). Yanlış kimlik
+  hata vermez, tezgâh değişmez.
+- FreeStyle'a yakın GSD işlemleri API'de var: AddNewBlend, AddNewBump, AddNewCurveSmooth, AddNewFilletBiTangent,
+  AddNewVariableOffset, AddNewWrapSurface, AddNewSweepConic/Circle/Line.
+- Join birleştirme mesafesi `SetDeviation(mm)` (SetTolerance/SetDistance yok). Varsayılan 0,001 mm; 0,05+ verilince
+  normalde birleşen yüzeyler (kaput yarıları) update hatası verdi. İki loft'un ortak kenarı ayrı ayrı enterpolasyonla
+  ~0,001 mm'yi aşabiliyor ve birleşmiyor: komşu loft'ları aynı kılavuz eğriyle (`AddGuide`) kurmak kenarı birebir yapıyor.
+- Bagaj kapağı yarısı aynasıyla `SetConnex(1)` join'de birleşmedi (kesimsiz loft'ta bile; mesafe 0, connex 0 ile
+  birleşiyor; nedeni bulunamadı). Çözüm: orta çizgiden geçen paneli tam genişlik (−y…+y kesitlerle) tek loft kurmak.

@@ -19,7 +19,7 @@ TOOL_LABELS = {
     "add_component": "Bileşen eklendi", "list_components": "Bileşenler", "set_component_position": "Konum",
     "add_assembly_constraint": "Montaj kısıtı", "update_product": "Montaj güncellendi", "check_assembly": "Montaj kontrolü",
     "remove_constraint": "Kısıt silindi", "create_helix": "Helix", "sweep": "Süpürme", "spring": "Yay",
-    "knurl": "Tırtıl", "model_thread": "Gerçek diş", "apply_material": "Malzeme", "list_materials": "Malzemeler",
+    "knurl": "Tırtıl", "model_thread": "Gerçek diş", "spline_curve": "Spline", "circle_curve": "Çember", "combine_curves": "3D eğri", "loft_surface": "Loft yüzey", "symmetry": "Simetri", "join_surfaces": "Birleştir", "fill_surface": "Dolgu yüzey", "extrude_surface": "Uzatma yüzeyi", "split_surface": "Bölme", "set_appearance": "Görünüm", "apply_material": "Malzeme", "list_materials": "Malzemeler",
 }
 
 # Okuma araçları sohbeti kalabalıklaştırmasın diye sönük gösterilir.

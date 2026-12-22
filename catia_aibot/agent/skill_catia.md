@@ -88,6 +88,24 @@ Fotoğraftaki perspektif ölçüleri bozabilir; oranlara körü körüne güvenm
 - **Malzeme:** `apply_material` CATIA kataloğundan atar (Brass, Steel, Aluminium, Copper, Bronze…; Türkçe adlar da olur).
   Kütle sonuçları malzemenin yoğunluğunu kullanır.
 
+## Serbest yüzey tel kafesi (GSD)
+
+- `spline_curve`: 3D noktalardan spline, geometrik sette (`set`). Uzun nokta listelerini sohbete yazma; çalışma
+  klasöründeki JSON'dan `source={file, key}` ile okut (ör. blueprint'ten çıkarılmış `contours.json`, `curves3d.side_top`).
+  `mirror_y` ile simetrik yarıyı üret. Az ve düzgün dağılmış nokta, dalgasız spline verir.
+- `circle_curve` (merkez, yarıçap, normal ekseni), `combine_curves` (yandan + üstten iki düzlemsel eğriden 3D eğri).
+- Yüzey: kesitleri aynı yönde çiz (ör. orta düzlem üstünden aşağı), `loft_surface(sections=['sec_*'])`; yarım gövdeyi
+  `symmetry(plane='ZX')` ile aynala, `join_surfaces` ile birleştir; açık uçları kesit + simetriği + alt çizgiyle
+  `fill_surface` kapat. Uzun kesit listelerini JSON'dan `spline_curve(source=…)` ile kur.
+- Teker davlumbazı: teker çemberinden ~40–50 mm büyük çember (`circle_curve`, axis 'Y'), `extrude_surface` ile iki yana
+  genişlik boyunca uzat, `split_surface(element=gövde, cutter=…, keep='larger')`; iç teker yuvası için kayıt üstündeki yayı
+  gövde duvarının içinden içeri `extrude_surface` et.
+- Panel yöntemi: her panel (kaput, çamurluk, kapı…) ayrı yüzey, gerekenden büyük kurulur; blueprint'ten okunan plan
+  çizgilerinden `extrude_surface(direction='Z')` ile dikey "duvar" yapılır ve `split_surface` ile tam şekline kesilir.
+  Keskin karakter çizgisi = iki ayrı yüzeyin ortak kenarı; iki loft'u aynı kılavuz eğriyle (`guides`) kur ki kenar
+  birebir otursun, sonra `join_surfaces`. Cam için `set_appearance(opacity=0.3)`.
+- Araç koordinatları: x ön akstan geriye, y sağa, z yerden yukarı; yan görünüş eğrileri y = 0, üst görünüş z = 0 düzleminde.
+
 ## Montaj
 
 1. Parçaları önce ayrı CATPart olarak modelle, doğrula ve **kaydet**. Montajda konum vermek kolay olsun diye her parçayı

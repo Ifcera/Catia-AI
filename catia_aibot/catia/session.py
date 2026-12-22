@@ -24,6 +24,12 @@ _VB_ARRAY = """Public Function f(o)
   f = a
 End Function
 """
+_VB_OUTS = """Public Function f(o)
+  Dim {vars}
+  o.{method} {vars}
+  f = Array({vars})
+End Function
+"""
 _VB_TYPENAME = """Public Function f(o)
   f = TypeName(o)
 End Function
@@ -134,6 +140,14 @@ class CatiaSession:
         """Dizi çıktı parametreli metodlar (GetCOG, GetPlane...) için VBScript köprüsü."""
         try:
             return tuple(self.app.SystemService.Evaluate(_VB_ARRAY.format(n=n - 1, method=method), 0, "f", [obj]))
+        except pywintypes.com_error as exc:
+            raise ToolError(f"{method} okunamadı: {com_error_text(exc)}") from None
+
+    def vb_outs(self, obj, method: str, n: int) -> tuple:
+        """Ayrı ayrı skaler çıktı parametreli metodlar (GetRealColor r, g, b gibi) için VBScript köprüsü."""
+        names = ", ".join(f"v{i}" for i in range(n))
+        try:
+            return tuple(self.app.SystemService.Evaluate(_VB_OUTS.format(vars=names, method=method), 0, "f", [obj]))
         except pywintypes.com_error as exc:
             raise ToolError(f"{method} okunamadı: {com_error_text(exc)}") from None
 

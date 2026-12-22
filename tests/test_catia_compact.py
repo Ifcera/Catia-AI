@@ -52,3 +52,69 @@ def test_blind_hole_depth_and_thread(msg):
     params = {p["name"].split("\\")[-1]: p["value"] for p in
               ok(msg.call("list_parameters", filter="Hole.2"))["parameters"]}
     assert params["Depth"] == "14mm" and params["Tap depth"].replace(",", ".") == "12.5mm", params
+
+
+def test_gsd_wire_tools(msg, tmp_path):
+    import json
+    ok(msg.call("new_part", name=uniq("Tel")))
+    a = ok(msg.call("spline_curve", points=[[0, 0, 0], [100, 0, 50], [200, 0, 0]], name="Yan", set="TK"))
+    assert a["points"] == 3 and 220 < a["length_mm"] < 240, a
+    ws = Path(msg.session.workspace)
+    (ws / "tel_test.json").write_text(json.dumps({"c": {"ust": [[0, 0, 0], [100, 80, 0], [200, 0, 0]]}}), encoding="utf-8")
+    b = ok(msg.call("spline_curve", source={"file": "tel_test.json", "key": "c.ust"}, name="Ust", set="TK"))
+    m = ok(msg.call("spline_curve", source={"file": "tel_test.json", "key": "c.ust"}, mirror_y=True, name="UstSag", set="TK"))
+    assert close(b["length_mm"], m["length_mm"]) and m["end"] == [200, 0, 0]
+    c = ok(msg.call("circle_curve", center=[100, 0, 50], radius=30, axis="Y", set="TK"))
+    assert close(c["length_mm"], 2 * math.pi * 30)
+    k = ok(msg.call("combine_curves", a="Yan", b="Ust", name="Omuz", set="TK"))
+    assert k["length_mm"] > b["length_mm"], k   # 3D eğri iki izdüşümünden de uzun
+
+
+def test_gsd_loft_symmetry_join_fill(msg):
+    """İki yay kesitinden loft (yarım boru), simetri, birleştirme; uçlar fill ile kapanır."""
+    ok(msg.call("new_part", name=uniq("Loft")))
+    arc = lambda x: [[x, 0, 50], [x, 35.36, 35.36], [x, 50, 0]]  # noqa: E731 - çeyrek daire, r = 50
+    for i, x in enumerate((0, 100, 200)):
+        ok(msg.call("spline_curve", points=arc(x), name=f"k_{i}", set="TK"))
+    lf = ok(msg.call("loft_surface", sections=["k_*"], name="Yarim", set="TK"))
+    assert lf["sections"] == 3 and close(lf["area_mm2"], math.pi * 50 / 2 * 200, 0.02), lf
+    ok(msg.call("symmetry", element="Yarim", plane="ZX", name="Diger", set="TK"))
+    j = ok(msg.call("join_surfaces", elements=["Yarim", "Diger"], name="Boru", set="TK"))
+    assert close(j["area_mm2"], 2 * lf["area_mm2"], 0.01), j
+    ok(msg.call("symmetry", element="k_0", plane="ZX", name="k_0s", set="TK"))
+    ok(msg.call("spline_curve", points=[[0, 50, 0], [0, -50, 0]], name="alt", set="TK"))
+    f = ok(msg.call("fill_surface", boundaries=["k_0", "alt", "k_0s"], name="Kapak", set="TK"))
+    assert close(f["area_mm2"], math.pi * 2500 / 2, 0.03), f   # yarım daire
+
+
+def test_gsd_extrude_and_split(msg):
+    """Doğruyu uzatıp düzlemsel yüzey; Z'ye uzatılmış çember (silindir) ile delik açılır, büyük taraf kalır."""
+    ok(msg.call("new_part", name=uniq("Bol")))
+    ok(msg.call("spline_curve", points=[[0, 0, 0], [100, 0, 0]], name="kenar", set="TK"))
+    pl = ok(msg.call("extrude_surface", profile="kenar", direction="Y", length=200, name="Levha", set="TK"))
+    assert close(pl["area_mm2"], 100 * 200, 0.001), pl
+    ok(msg.call("circle_curve", center=[50, 100, 0], radius=20, axis="Z", name="c", set="TK"))
+    ok(msg.call("extrude_surface", profile="c", direction="Z", length=50, length2=50, name="Silindir", set="TK"))
+    sp = ok(msg.call("split_surface", element="Levha", cutter="Silindir", keep="larger", name="Delikli", set="TK"))
+    assert close(sp["removed_mm2"], math.pi * 400, 0.01), sp
+    sm = ok(msg.call("split_surface", element="Levha", cutter="Silindir", keep="smaller", name="Disk", set="TK"))
+    assert close(sm["area_mm2"], math.pi * 400, 0.01), sm
+
+
+def test_set_appearance_color_opacity_and_undo(msg):
+    ok(msg.call("new_part", name=uniq("Gorunum")))
+    ok(msg.call("spline_curve", points=[[0, 0, 0], [100, 0, 0]], name="k", set="TK"))
+    ok(msg.call("extrude_surface", profile="k", direction="Y", length=100, name="Cam", set="TK"))
+    ok(msg.call("set_appearance", elements=["Cam"], color=[95, 125, 150], opacity=0.35))
+
+    def read(s):
+        doc = s.app.ActiveDocument
+        sel = doc.Selection
+        sel.Clear()
+        sel.Add(doc.Part.FindObjectByName("Cam"))
+        out = (s.vb_outs(sel.VisProperties, "GetRealColor", 3), s.vb_outs(sel.VisProperties, "GetRealOpacity", 1))
+        sel.Clear()
+        return out
+
+    col, op = msg.run(read)
+    assert tuple(col) == (95, 125, 150) and op[0] == round(0.35 * 255), (col, op)

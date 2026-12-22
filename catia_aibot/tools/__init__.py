@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..catia.com_thread import ComThread
 from ..catia.session import CatiaSession
-from . import advanced, assembly, document, features, inspect_tools, sketch  # noqa: F401  (araçları kaydeder)
+from . import advanced, assembly, document, features, inspect_tools, sketch, surfaces  # noqa: F401  (araçları kaydeder)
 from .registry import EXPECT_PROP, REGISTRY, Registry, Tool, ToolResult
 
 # Bitince aynı çağrıda beklenti kontrolü (expect) yapabilen araçlar — ayrı check_expectation turu gerekmez.

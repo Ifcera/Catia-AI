@@ -48,7 +48,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Export to STEP / STL, view captures so the model can see what it built.
 - Undo journal: every change made by the assistant can be rolled back.
 - **English / Türkçe** interface — switch under ⚙ settings → *Language* (restart to apply); the agent then answers in that language.
-- 51 tools in total, exposed as a local MCP server.
+- 61 tools in total, exposed as a local MCP server.
 
 ## Requirements
 

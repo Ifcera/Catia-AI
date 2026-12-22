@@ -91,6 +91,60 @@ def face_core(face_key: str) -> str:
     return face_key
 
 
+def propagate_normals(faces: list["Item"], edges: list["Item"]) -> None:
+    """Dış yönü kesin bilinen düzlemlerden, ortak doğru kenarlar üzerinden komşu düzlemlere yayılır.
+
+    Ortak kenarda her yüzeyin 'içeri' yönü t olsun: dışbükey kenarda nF·tG < 0 ve nG·tF < 0, içbükeyde ikisi de > 0.
+    Yani G'nin yönü biliniyorsa F'nin yönü, işareti aynı yapan yöndür. (Basamak, cep tabanı gibi ne en uçta ne de
+    ağırlık merkezinin 'doğru' tarafında olan yüzeylerde eski tahmin ters çıkıyordu.)"""
+    planar = {f.id: f for f in faces if f.info.get("normal")}
+    known = {i for i, f in planar.items() if f.info.get("normal_confidence") == "high"}
+    lines = [e for e in edges if e.info.get("type") == "line" and e.info.get("start") and len(set(e.info.get("faces", [])) & planar.keys()) == 2]
+    outlines = {}
+
+    def inward(face, e):
+        """Kenardan yüzeyin içine bakan, yüzey düzlemindeki birim vektör."""
+        n = face.info["normal"]
+        a, b = e.info["start"], e.info["end"]
+        d = norm([b[i] - a[i] for i in range(3)])
+        t = norm(cross(n, d))
+        if face.id not in outlines:
+            segs = []
+            for x in edges:
+                i = x.info
+                if face.id in i.get("faces", []) and i.get("start") and i.get("end") and math.dist(i["start"], i["end"]) > 1e-3:
+                    p = [i["start"], i["mid"], i["end"]]
+                    segs += [(p[0], p[1]), (p[1], p[2])]
+            outlines[face.id] = segs
+        # yüzey düzleminde (d, t) eksenleriyle ışın sayma; başlangıç: kenarın ortasından çok az içeri
+        m = [(a[i] + b[i]) / 2 for i in range(3)]
+        eps = 1e-3 * math.dist(a, b)
+        u0, v0 = dot(m, d) + 0.137 * math.dist(a, b), dot(m, t) + eps
+        hits = 0
+        for p, q in outlines[face.id]:
+            (u1, v1), (u2, v2) = (dot(p, d), dot(p, t)), (dot(q, d), dot(q, t))
+            if (u1 > u0) != (u2 > u0) and v0 < v1 + (u0 - u1) * (v2 - v1) / (u2 - u1):
+                hits += 1
+        return t if hits % 2 else [-x for x in t]
+
+    progress = True
+    while progress:
+        progress = False
+        for e in lines:
+            i, j = [x for x in dict.fromkeys(e.info["faces"]) if x in planar][:2]
+            if (i in known) == (j in known):
+                continue
+            g, f = (planar[i], planar[j]) if i in known else (planar[j], planar[i])
+            sg, sf = dot(g.info["normal"], inward(f, e)), dot(f.info["normal"], inward(g, e))
+            if abs(sg) < 1e-3 or abs(sf) < 1e-3:
+                continue  # aynı düzlemdeki komşular bir şey söylemez
+            if sg * sf < 0:
+                f.info["normal"] = vec3([-x for x in f.info["normal"]])
+            f.info["normal_confidence"] = "high"
+            known.add(f.id)
+            progress = True
+
+
 def axis_of(name: str) -> tuple[float, float, float]:
     try:
         return AXES[name.upper().lstrip("+-")]
@@ -171,6 +225,8 @@ class Topology:
             items.append(Item(self._id_for(key, "F"), key, ref, info))
         self._orient_normals(items)
         self._faces = items
+        if any(it.info.get("normal_confidence") == "estimated" for it in items):
+            propagate_normals(items, self.edges())
         return items
 
     def _orient_normals(self, items: list[Item]) -> None:

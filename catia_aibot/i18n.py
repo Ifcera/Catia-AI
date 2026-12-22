@@ -160,6 +160,10 @@ EN: dict[str, str] = {
     "Topoloji": "Topology", "Görüntü": "Capture", "Seçim": "Selection", "Plan": "Plan",
     "Bileşen eklendi": "Component added", "Bileşenler": "Components", "Konum": "Position",
     "Montaj kısıtı": "Assembly constraint", "Montaj güncellendi": "Assembly updated", "Kısıt silindi": "Constraint removed",
+    # --- teknik resim / drawing
+    "Teknik resim": "Drawing", "Ön görünüş": "Front view", "Üst görünüş": "Top view", "Soldan görünüş": "Left view",
+    "İzometrik": "Isometric", "Parça": "Part", "Ölçek": "Scale", "Birim": "Unit", "Tarih": "Date", "Delikler": "Holes",
+    "derinlik {d}": "depth {d}",
     # --- kütüphane / library, parametrik
     "Kütüphane": "Library", "Parametre tanımlandı": "Parameter defined", "Formül bağlandı": "Formula linked",
     "Feature düzenlendi": "Feature edited", "Kütüphaneye eklendi": "Saved to library", "Kütüphaneden parça": "Part from library",

@@ -17,7 +17,7 @@ TOOL_LABELS = {
     "update_part": "Güncelleme", "measure": "Ölçüm", "measure_distance": "Mesafe", "list_topology": "Topoloji",
     "check_expectation": "Kontrol", "screenshot": "Görüntü", "inspect_part": "İnceleme",
     "define_parameters": "Parametre tanımlandı", "link_parameters": "Formül bağlandı", "edit_feature": "Feature düzenlendi",
-    "save_to_library": "Kütüphaneye eklendi", "list_library": "Kütüphane", "create_from_library": "Kütüphaneden parça", "get_selection": "Seçim", "present_plan": "Plan",
+    "save_to_library": "Kütüphaneye eklendi", "list_library": "Kütüphane", "create_from_library": "Kütüphaneden parça", "create_drawing": "Teknik resim", "get_selection": "Seçim", "present_plan": "Plan",
     "add_component": "Bileşen eklendi", "list_components": "Bileşenler", "set_component_position": "Konum",
     "add_assembly_constraint": "Montaj kısıtı", "update_product": "Montaj güncellendi", "check_assembly": "Montaj kontrolü",
     "remove_constraint": "Kısıt silindi", "create_helix": "Helix", "sweep": "Süpürme", "spring": "Yay",
@@ -142,6 +142,8 @@ def result_summary(name: str, data: dict) -> str:
         return f"{_n(data.get('volume_mm3'))} mm³" + (f" · {' × '.join(_n(v) for v in bb)} mm" if bb else "")
     if name == "measure_distance":
         return f"{_n(data.get('distance_mm'), 3)} mm"
+    if name == "create_drawing":
+        return f"{Path(data.get('pdf', '')).name} · {data.get('sheet')} · {data.get('scale')}"
     if name in ("save_document", "export_step", "export_stl"):
         return Path(data.get("path", "")).name
     if name == "set_parameter":

@@ -285,6 +285,11 @@ def hole(s, face, position=None, diameter=None, depth=None, through_all=False, t
         s.sketch_meta[(op.doc.Name, sk.Name)] = meta
         op.part.InWorkObject = op.body
         h = op.track(op.sf.AddNewHoleFromSketch(sk, float(depth or 10.0)))
+        # R20: yeni delik ÖNCEKİ deliğin ayarlarını devralıyor (sonuna kadar, diş, tür…; doğrulandı) — hepsi açıkça yazılır.
+        # Kopyalanan "sonuna kadar" modunda derinlik atanamıyor, o yüzden önce ölçü moduna alınır.
+        h.BottomLimit.LimitMode = 0
+        if thr is None:
+            h.ThreadingMode = 1  # düz (dişsiz)
         h.Type = {"simple": 0, "counterbored": 2, "countersunk": 3}[type]
         h.Diameter.Value = float(diameter)
         if through_all:

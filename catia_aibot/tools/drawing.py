@@ -32,10 +32,15 @@ MAX_SIDE = 5        # bir kenara en fazla bu kadar ara ölçü
 MAX_HOLE_DIMS = 6   # bir görünüşte en fazla bu kadar deliğin yeri ölçülür (hepsi tabloda)
 STEP = 8.0          # ölçü çizgileri arası (kâğıt mm)
 
-_VB = """Public Function f(v, dims, circles, texts, segs)
+_VB = """Public Function f(v, dims, circles, texts, segs, clean)
  On Error Resume Next
  Dim fac, i, e(1), e1(0), p(3), p1(1), d, tx, n, ln
  v.Activate
+ If clean Then
+  Do While v.Texts.Count > 0
+   v.Texts.Remove 1
+  Loop
+ End If
  Set fac = v.Factory2D
  n = 0
  For i = 0 To (UBound(dims) + 1) / 7 - 1
@@ -81,35 +86,35 @@ def material_of(s: CatiaSession, part, body):
 
 
 # =================================================================== yerleşim (CATIA gerekmez)
-def layout(size, sheet: str | None = None) -> dict:
-    """Parça boyutuna göre kâğıt, ölçek ve görünüşlerin kâğıttaki merkezleri."""
+def layout(size, sheet: str | None = None, stacks: dict | None = None) -> dict:
+    """Parça boyutu ve görünüşlerin kenarlarındaki ölçü sayısına göre kâğıt, ölçek ve görünüş merkezleri."""
     X, Y, Z = size
+    st = {v: {"above": 0, "below": 0, "left": 0, "right": 0, **((stacks or {}).get(v) or {})} for v in VIEWS}
+
+    def pad(n):
+        return 8 + STEP * n if n else 4
+
+    left = max(pad(st["front"]["left"]), pad(st["top"]["left"])) + 12
+    top = max(pad(st["front"]["above"]), pad(st["left"]["above"])) + 10
+    mid_v = pad(st["front"]["below"]) + pad(st["top"]["above"]) + 4
+    mid_h = pad(max(st["front"]["right"], st["top"]["right"])) + pad(st["left"]["left"]) + 8
+    after = pad(st["left"]["right"]) + 10
     iso_w, iso_h = (X + Y) * 0.708, Z * 0.817 + (X + Y) * 0.409
 
     def fits(w, h, k):
-        cols = 42 + X * k + 42 + Y * k + 25 + iso_w * k + 14
-        return cols <= w and 18 + Z * k + 42 + Y * k + 30 <= h and 16 + iso_h * k + 62 <= h
+        return (left + X * k + mid_h + Y * k + after + iso_w * k + 14 <= w
+                and top + Z * k + mid_v + Y * k + pad(st["top"]["below"]) + 10 <= h and 14 + iso_h * k + 66 <= h
+                and left + X * k + pad(st["top"]["right"]) + 130 <= w)
 
-    def pick():
-        names = [sheet] if sheet else ["A4", "A3", "A2", "A1"]
-        for need in (1, 0.5, 0.2, 0):  # önce okunaklı ölçek, sonra küçük kâğıt
-            for name in names:
-                _, w, h = SHEETS[name]
-                for k in SCALES:
-                    if k >= need and fits(w, h, k):
-                        return name, k
-                if need == 0:
-                    continue
-            if sheet is None and need == 1:
-                names = ["A3", "A2", "A1"]
-        return names[-1], SCALES[-1]
-
-    name, k = pick()
+    names = [sheet] if sheet else list(SHEETS)
+    # önce en az 1:1, olmazsa 1:2, 1:5…; her adımda en küçük yeterli kâğıt
+    name, k = next(((n, k) for need in (1, 0.5, 0.2, 0) for n in names for k in SCALES
+                    if k >= need and fits(*SHEETS[n][1:], k)), (names[-1], SCALES[-1]))
     _, w, h = SHEETS[name]
-    fx, fy = 42 + X * k / 2, h - 18 - Z * k / 2
+    fx, fy = left + X * k / 2, h - top - Z * k / 2
     return {"sheet": name, "width": w, "height": h, "scale": k,
-            "front": (fx, fy), "top": (fx, fy - Z * k / 2 - 42 - Y * k / 2), "left": (42 + X * k + 42 + Y * k / 2, fy),
-            "iso": (w - 14 - iso_w * k / 2, h - 16 - iso_h * k / 2), "table": (42 + X * k + 30, 60.0)}
+            "front": (fx, fy), "top": (fx, fy - Z * k / 2 - mid_v - Y * k / 2), "left": (left + X * k + mid_h + Y * k / 2, fy),
+            "iso": (w - 14 - iso_w * k / 2, h - 14 - iso_h * k / 2), "table_x": left + X * k + pad(st["top"]["right"]) + 6}
 
 
 def scale_text(k: float) -> str:
@@ -145,7 +150,7 @@ def view_dims(a: dict, view: str, k: float) -> dict:
         dims.append((u0, v0, u0, v1, 2, u0 - (len(side) + 1) * gap, (v0 + v1) / 2))
     # bu görünüşe dik delikler
     n = [right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]]
-    seen, k_h = set(), 0
+    seen, cols, rows = set(), [], []
     for i, h in enumerate(a["holes"], start=1):
         fr = a["frames"].get(h.get("on_face"))
         if not fr or not (dot(fr["normal"], n) > 0.999 or h.get("through") and dot(fr["normal"], n) < -0.999):
@@ -156,12 +161,18 @@ def view_dims(a: dict, view: str, k: float) -> dict:
         if (round(h["diameter"], 2)) not in seen:
             seen.add(round(h["diameter"], 2))
             circles.append((u, v, r))
-        if k_h < MAX_HOLE_DIMS:
-            k_h += 1
-            # yatay yer üstten, dikey yer sağdan ölçülendirilir (dış ölçülere karışmasın)
-            dims.append((u0, v, u, v, 1, (u0 + u) / 2, v1 + k_h * gap))
-            dims.append((u, v0, u, v, 2, u1 + k_h * gap, (v0 + v) / 2))
-    return {"dims": dims, "circles": circles, "labels": labels}
+        # aynı hizadaki deliklerin yeri bir kez ölçülür
+        if all(abs(u - c[0]) > 0.01 for c in cols) and len(cols) < MAX_HOLE_DIMS:
+            cols.append((u, v))
+        if all(abs(v - c[1]) > 0.01 for c in rows) and len(rows) < MAX_HOLE_DIMS:
+            rows.append((u, v))
+    # yatay yer üstten, dikey yer sağdan ölçülendirilir (dış ölçülere karışmasın); kısa olan içte
+    for i, (u, v) in enumerate(sorted(cols), start=1):
+        dims.append((u0, v, u, v, 1, (u0 + u) / 2, v1 + i * gap))
+    for i, (u, v) in enumerate(sorted(rows, key=lambda c: c[1]), start=1):
+        dims.append((u, v0, u, v, 2, u1 + i * gap, (v0 + v) / 2))
+    return {"dims": dims, "circles": circles, "labels": labels,
+            "stacks": {"above": len(cols), "right": len(rows), "below": len(below) + bool(show_h), "left": len(side) + bool(show_v)}}
 
 
 def hole_table(a: dict) -> list[str]:
@@ -187,7 +198,7 @@ def create_drawing(s: CatiaSession, document=None, body=None, sheet=None, filena
     a = inspection.analyze(s, pdoc, part, b)
     pn = pdoc.Product.PartNumber
     size = a["bbox"]["size"]
-    lay = layout(size, sheet)
+    lay = layout(size, sheet, {v: view_dims(a, v, 1.0)["stacks"] for v in VIEWS})
     k = lay["scale"]
     mat = material_of(s, part, b)
     dd = s.app.Documents.Add("Drawing")
@@ -209,13 +220,14 @@ def create_drawing(s: CatiaSession, document=None, body=None, sheet=None, filena
             vd = view_dims(a, key, k)
             marks = [c for u, w, r in vd["circles"] for c in (u - 1.3 * r, w, u + 1.3 * r, w, u, w - 1.3 * r, u, w + 1.3 * r)]
             total += int(ev(_VB, 0, "f", [v, [float(x) for d in vd["dims"] for x in d], [float(x) for c in vd["circles"] for x in c],
-                                         [x for tx, u, w in vd["labels"] for x in (tx, u, w, 3.5)], marks]))
+                                         [x for tx, u, w in vd["labels"] for x in (tx, u, w, 3.5)], marks, True]))
         v = sh.Views.Add(t("İzometrik"))
         v.x, v.y, v.Scale = *lay["iso"], k
         g = v.GenerativeBehavior
         g.Document = pdoc
         g.DefineIsometricView(-0.70711, 0.70711, 0.0, -0.40825, -0.40825, 0.81650)
         g.Update()
+        ev(_VB, 0, "f", [v, [], [], [], [], True])  # yalnız otomatik "Scale: 1:1" yazısını sil
         _title_block(s, sh, lay, [
             (t("Parça"), pn), (t("Malzeme"), mat.Name if mat is not None else "—"), (t("Ölçek"), scale_text(k)),
             (t("Boyut"), " × ".join(f"{r3(x):g}" for x in size)), (t("Birim"), "mm  ·  ISO-E"), (t("Tarih"), time.strftime("%d.%m.%Y"))],
@@ -256,10 +268,10 @@ def _title_block(s: CatiaSession, sh, lay: dict, rows: list[tuple[str, str]], ho
     for i, (name, value) in enumerate(reversed(rows)):
         texts += [name, x0 + 2, y0 + rh * i + 5.8, 3.0, value, x0 + 35, y0 + rh * i + 6.0, 3.5]
     if holes:
-        tx, top = max(lay["table"][0], m + 5), m + 8 + 5.0 * min(len(holes), 9)
+        tx, top = max(lay["table_x"], m + 5), m + 8 + 5.0 * min(len(holes), 9)
         cols = max(1, int((x0 - tx) // 48))
         texts += [t("Delikler"), tx, top + 6, 3.5]
         for i, row in enumerate(holes[:9 * cols]):
             texts += [row, tx + 48 * (i // 9), top - 5.0 * (i % 9), 3.0]
     bg = sh.Views.Item(2)
-    s.app.SystemService.Evaluate(_VB, 0, "f", [bg, [], [], texts, [float(c) for q in segs for c in q]])
+    s.app.SystemService.Evaluate(_VB, 0, "f", [bg, [], [], texts, [float(c) for q in segs for c in q], False])

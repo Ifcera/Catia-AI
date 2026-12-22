@@ -45,10 +45,19 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - **Helical features:** one-call compression springs (closed/ground ends), helix + sweep (rib/slot) for custom
   helical shapes, straight/diagonal/cross **knurling** (e.g. heat-set inserts), **threaded holes** (ISO metric,
   cosmetic threads, or real modelled ISO thread geometry for holes and shafts), and **materials** from the CATIA catalogue (brass, steel, aluminium…).
+- **Inspect (İncele) button:** shows every dimension in mm directly on the part in CATIA and labels each face with a letter,
+  so you can say *"open an Ø10 hole on face B, 29 from the left and 29 from the bottom"*. Nothing is saved into the part.
+- **Parametric parts and a part library:** named parameters with formulas, save a part as a template and create new sizes from it.
+- **Editing existing parts:** change lengths, diameters, radii or pattern counts of features you (or the assistant) made earlier.
+- **Technical drawing:** dimensioned front/top/left/isometric views, hole table and title block as CATDrawing + PDF.
+- **Surfaces (GSD):** splines, lofts, fill, extrude, split, join, symmetry, colour/transparency — and helper tools that read
+  a side/top car blueprint into scaled curves and section families.
+- **Work mode:** *Auto / Quick / Deep* — how much preparation and checking you want.
 - Export to STEP / STL, view captures so the model can see what it built.
-- Undo journal: every change made by the assistant can be rolled back.
+- Undo journal: model changes made by the assistant can be rolled back per message. Saving, closing and deleting cannot be
+  undone; the assistant tells you when a message contained such a step.
 - **English / Türkçe** interface — switch under ⚙ settings → *Language* (restart to apply); the agent then answers in that language.
-- 61 tools in total, exposed as a local MCP server.
+- 73 tools in total, exposed as a local MCP server.
 
 ## Requirements
 
@@ -126,8 +135,11 @@ PySide6 UI ──► Claude Code (your subscription)  ──┐
 ## Known limitations
 
 - Tested only on **CATIA V5 R20 (64-bit)**; other releases may differ.
-- Only **Part Design** and **Assembly** workbenches (no surfaces, drafting, sheet metal…).
-- Complex freeform shapes (e.g. car bodies) are out of scope.
+- No sheet metal, FreeStyle or CAM workbenches (FreeStyle has no automation API in R20).
+- Freeform bodies (e.g. car panels) work as a rough panel model, not class-A surfaces, and need the *Deep* mode and patience.
+- Drawing dimensions are not linked to the part: create the drawing again after changing the part.
+- The on-part dimensions of *Inspect* are not drawn by CATIA when the view is exactly square to a face; the app tilts the
+  view a few degrees for that reason.
 - The OpenAI / Gemini / Claude API providers are implemented but less tested than the Claude Code path.
 - Some low-level error messages coming from the CATIA tool layer are still in Turkish.
 - **Alpha:** behaviour and file layout may change between versions.
@@ -139,6 +151,21 @@ PySide6 UI ──► Claude Code (your subscription)  ──┐
 ```
 
 Tests that need CATIA are skipped when CATIA is not running.
+
+**Another CATIA V5 release?** Run the compatibility check (no AI, no tokens, about a minute) and share the report in an issue —
+it contains no user name, path or licence data:
+
+```bat
+.venv\Scripts\python.exe scripts\compat_check.py
+```
+
+**Benchmark:** 14 modelling tasks whose result is measured in CATIA (success, time, tokens). `--self-test` checks the
+checkers without AI; the other runs use your subscription or API credit.
+
+```bat
+.venv\Scripts\python.exe scripts\benchmark.py --self-test
+.venv\Scripts\python.exe scripts\benchmark.py --only kup flans --mode quick
+```
 
 ## License
 
@@ -162,8 +189,12 @@ ve sonucu kontrol eder.
 
 **v0.2.0-alpha'da yeni:** tek çağrıda basma yayı, helix + sweep, tırtıl; ISO metrik kozmetik ve gerçek (modelli) diş
 (`model_thread`, iç/dış, eğik eksenlerde de); CATIA kataloğundan malzeme ve kütle; token kullanımında belirgin azalma;
-kör delik derinliği, kenar uzunluğu birimi ve eğri gövdelerde sınır kutusu düzeltmeleri. Toplam 51 araç, 100 test.
-Ayrıntılar: [CHANGELOG.md](CHANGELOG.md).
+kör delik derinliği, kenar uzunluğu birimi ve eğri gövdelerde sınır kutusu düzeltmeleri.
+
+**Sıradaki sürümde (henüz yayınlanmadı):** ölçüleri ve yüzey harflerini parçanın üzerinde gösteren **İncele** düğmesi
+("B yüzünde soldan 29, alttan 29'a Ø10 delik aç"), parametrik parça ve parça kütüphanesi, var olan parçayı düzenleme,
+ölçülü teknik resim (CATDrawing + PDF), GSD yüzeyleri ve blueprint araçları, Otomatik / Hızlı / Derin çalışma modu,
+sınav seti ve uyumluluk testi. Toplam 73 araç. Ayrıntılar: [CHANGELOG.md](CHANGELOG.md).
 
 **Gereksinimler:** Windows 64-bit, CATIA V5 R20 64-bit, ve Claude Code (claude.ai Pro/Max aboneliği) **ya da**
 Claude / OpenAI / Gemini API anahtarı.
@@ -181,6 +212,9 @@ ve isteğinizi yazın. Arayüz dili ⚙ ayarlarından **Türkçe / English** ola
 yalnızca 127.0.0.1'de, belirteçle korunan bir MCP sunucusunda açılır; API anahtarları Windows Kimlik Bilgileri
 Yöneticisi'nde tutulur.
 
-**Sınırlar:** yalnızca R20'de denendi; yalnızca Part Design ve Assembly.
+**Geri alma:** modeldeki değişiklikler mesaj mesaj geri alınır; kaydetme, kapatma ve silme geri alınamaz.
+
+**Sınırlar:** yalnızca R20'de denendi (başka sürümde `scripts\compat_check.py` çalıştırıp raporu paylaşabilirsiniz); sac metal,
+FreeStyle ve CAM yok; teknik resimdeki ölçüler parçaya bağlı değildir.
 
 API notları: [`docs/R20_API_NOTLARI.md`](docs/R20_API_NOTLARI.md). Lisans: MIT © 2026 Ifcera. Arayüz PySide6 (LGPL-3.0) kullanır.

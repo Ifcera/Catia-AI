@@ -118,3 +118,33 @@ Her madde bu makinedeki CATIA'da deneyle doğrulandı (2026-11-12). "Varsayım" 
   ~0,001 mm'yi aşabiliyor ve birleşmiyor: komşu loft'ları aynı kılavuz eğriyle (`AddGuide`) kurmak kenarı birebir yapıyor.
 - Bagaj kapağı yarısı aynasıyla `SetConnex(1)` join'de birleşmedi (kesimsiz loft'ta bile; mesafe 0, connex 0 ile
   birleşiyor; nedeni bulunamadı). Çözüm: orta çizgiden geçen paneli tam genişlik (−y…+y kesitlerle) tek loft kurmak.
+
+## Parça üzerinde ölçü gösterme — İncele (2026-12-22)
+- `Part.Constraints.AddBiEltCst(1, nokta, nokta)` + `Mode = 1` (ölçülen) parçada ölçü gösterir; FT&A lisansı gerekmez.
+  Yüzeyler arasında doğrudan kurulursa 0 / "wrong value" verebiliyor, silindir–yüz eksenden değil yüzeyden ölçüyor → geçici
+  noktalar kullanılıyor. Çap/yarıçap: `AddMonoEltCst(14, silindir)`. Yer: `SetConstraintVisuLocation(x, y, z)`.
+- Görünüş bir eksene **tam dik** olunca bu ölçüler çizilmiyor; birkaç derece eğmek yetiyor.
+- Tel kafes gövdenin içinden görünür; `AddNewFill` yüzeyleri doğru gizlenir (harfler bu yüzden dolgu). Renk, update'ten sonra verilmeli.
+- Döngüyü tek `SystemService.Evaluate` VBScript'inde çalıştırmak nesne başına COM çağrısından ~10 kat hızlı.
+
+## Topoloji ekleri (2026-12-22)
+- Dizi (pattern) kopyalarının kenarları **aynı BRep adını** taşıyabiliyor ve adlarında kendi silindirleri yok → kimliğe konum
+  eklenir, silindir yarıçap + uç konumundan bulunur.
+- `GetPlane` normali dış yönü vermediği için yön, kesin bilinen yüzlerden ortak kenarlar ve silindirler üzerinden yayılır.
+- Yeni delik (`AddNewHoleFromSketch`) **önceki deliğin** ayarlarını devralıyor: sonuna kadar (LimitMode 2), diş, tür. LimitMode 2
+  iken `BottomLimit.Dimension.Value` atanamaz ("The method Value failed") → önce `LimitMode = 0`.
+
+## Parametre, formül, şablon (2026-12-22)
+- `Parameters.CreateDimension(ad, "LENGTH", v)`, `Relations.CreateFormula(ad, "", hedef, "Boy * 1")`; kullanıcı parametreleri
+  `Parameters.RootParameterSet.DirectParameters`; formülsüz parametrede `OptionalRelation` None.
+- Formülde **tanımsız ad hata vermiyor, 0 sayılıyor** → adlar önceden denetleniyor.
+- `Documents.NewFrom(yol)` bağımsız kopya açar; PartNumber eski kalır.
+- Malzeme: `GetMaterialOnBody(gövde, x)` yalnız VBScript'ten okunabiliyor; okunan nesne katalog kapandıktan sonra yeniden
+  atanamıyor → geri almada ad üzerinden katalogdan atanır.
+
+## Teknik resim (Drafting, 2026-12-22)
+- `Documents.Add("Drawing")`, `Standard = 1` (ISO), `PaperSize` 3 = A1, 4 = A2, 5 = A3, 6 = A4, `Orientation = 1` yatay.
+- `DefineProjectionView` boş görünüş verdi → her görünüş `GenerativeBehavior.Document = parça` + `DefineFrontView(sağ, yukarı)`.
+- Görünüşün 2B koordinatı parça koordinatıdır; `v.x, v.y` parça ortasının kâğıttaki yeri. `Factory2D` öncesi `v.Activate()` şart.
+- `Dimensions.Add(tip, öğeler, noktalar, çizgi)` yalnız VBScript'ten: tip 0 + çizgi 1 yatay / 2 dikey; 9 çap; 5 yarıçap.
+  `MoveValue` ölçü yerini taşır. `ExportData(yol, "pdf")` çalışıyor. `Views.Item(2)` arka plan (antet).

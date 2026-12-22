@@ -111,3 +111,26 @@ def test_product_tool_rejects_part_document(msg):
     make_parts(msg)
     r = msg.call("add_component", source="x.CATPart")
     assert not r.ok and "CATProduct" in r.data["error"]
+
+
+def _constraint_names(s):
+    from catia_aibot.tools.assembly import product_document
+
+    _, root = product_document(s, None)
+    cons = root.Connections("CATIAConstraints")
+    return [cons.Item(i).Name for i in range(1, cons.Count + 1)]
+
+
+def test_named_constraint_is_removed_on_undo_and_name_is_unique(msg):
+    """677fce0: yeniden adlandırılan kısıt geri almada ağaçta kalıyordu; aynı ad ikinci kez kullanılabiliyordu."""
+    assemble(msg)
+    ok(msg.call("add_assembly_constraint", type="fix", a={"instance": "Blok.1", "element": "component"}, name="Sabit"))
+    cyl = {"type": "cylindrical"}
+    pair = {"a": {"instance": "Pim.1", "element": cyl}, "b": {"instance": "Blok.1", "element": cyl}}
+    sp = msg.run(lambda s: s.journal.savepoint())
+    ok(msg.call("add_assembly_constraint", type="coincidence", name="PimEkseni", **pair))
+    again = msg.call("add_assembly_constraint", type="coincidence", name="PimEkseni", **pair)
+    assert not again.ok and "PimEkseni" in again.data["error"]
+    assert msg.run(_constraint_names) == ["Sabit", "PimEkseni"]
+    msg.run(lambda s: s.journal.rollback_to(sp))
+    assert msg.run(_constraint_names) == ["Sabit"]

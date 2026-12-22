@@ -70,3 +70,14 @@ def test_pattern_holes_and_blind_holes_are_listed(msg):
     assert d == [(9, True)] * 6 + [(20, False)], r["holes"]
     ids = [e["id"] for e in ok(msg.call("list_topology", kind="edges", limit=200))["edges"]]
     assert len(ids) == len(set(ids)), ids
+
+
+def test_near_picks_the_face_under_the_point_not_the_closer_centre(msg):
+    """677fce0: uzun yüzün ucundaki nokta, merkezi daha yakın olan küçük basamağı seçtiriyordu."""
+    ok(msg.call("new_part", name=uniq("Yakin")))
+    ok(msg.call("pad", profile={"support": "ZX", "elements": [{"type": "profile", "start": [0, 0], "segments": [
+        {"line_to": [0, 220]}, {"line_to": [15, 220]}, {"line_to": [15, 200]}, {"line_to": [10, 200]}, {"line_to": [10, 0]}]}]}, length=20))
+    r = ok(msg.call("list_topology", face_filter={"axis": "+Z", "near": [195, 10, 10]}))
+    assert [f["center"][2] for f in r["faces"]] == [10], r["faces"]
+    r = ok(msg.call("list_topology", face_filter={"axis": "+Z", "near": [205, 10, 15]}))
+    assert [f["center"][2] for f in r["faces"]] == [15], r["faces"]

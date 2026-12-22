@@ -2,6 +2,33 @@
 
 All versions are **alpha** (pre-beta).
 
+## Unreleased
+
+### Added
+- **Inspect (İncele):** all dimensions in mm on the part, face letters usable in requests, hole positions from the left/bottom
+  edge of a face (`from_left_bottom`).
+- **Parametric parts** (`define_parameters`, `link_parameters`), **part library** with its own window, **`edit_feature`**.
+- **Technical drawing** (`create_drawing`): CATDrawing + PDF.
+- **Surfaces (GSD)** and **blueprint tools** (`blueprint_contours`, `blueprint_zoom`, `save_curves`, `section_family`).
+- Work mode selector (Auto / Quick / Deep); attached images are passed with their file path.
+- `scripts/benchmark.py` (14 measured tasks) and `scripts/compat_check.py` (other CATIA releases).
+- 73 tools in total.
+
+### Fixed
+- The plan could be bypassed: tools are now locked until you answer it.
+- A failed `add_to_sketch` left half of its geometry behind.
+- A new hole inherited "through all", thread and type from the previous hole.
+- Outward direction of step faces, pocket floors and blind-hole floors could be reversed.
+- Holes made by a pattern were not recognised, and their edges shared one id.
+- Undoing `apply_material` removed the material instead of restoring the previous one.
+- Blueprint outline extraction failed on drawings with a white margin.
+- Unknown names in formulas are rejected (CATIA silently treats them as 0).
+
+### Safety
+- Unsaved documents of the user are never closed; saving over a different existing file keeps a copy in `yedekler/`.
+- CATIA's own file warnings are only silenced while a tool runs.
+- Steps that cannot be undone are reported.
+
 ## v0.2.0-alpha — 2026-11-17
 
 ### Added

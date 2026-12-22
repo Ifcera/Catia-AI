@@ -70,6 +70,19 @@ def test_gsd_wire_tools(msg, tmp_path):
     assert k["length_mm"] > b["length_mm"], k   # 3D eğri iki izdüşümünden de uzun
 
 
+def test_section_family_to_loft_in_two_calls(msg):
+    """Formülden kesit ailesi → desenle tüm spline'lar tek çağrıda → loft (yarım koni benzeri tünel)."""
+    ok(msg.call("new_part", name=uniq("Kesit")))
+    f = ok(msg.call("section_family", name="tunel", x_from=0, x_to=200, stations=4, file="kesit_test.json", full_width=True,
+                    points=[["r*sin(a*0)", "r"], ["r*sin(a)", "r*cos(a)"], ["r*sin(2*a)", "r*cos(2*a)"], ["r", 0]],
+                    vars={"r": "50", "a": "pi/6"}))
+    assert f["points_per_section"] == 7
+    c = ok(msg.call("spline_curve", source={"file": "kesit_test.json", "key": "curves3d.tunel_k*"}, set="TK"))
+    assert c["count"] == 4 and c["curves"][0] == "tunel_k00", c
+    lf = ok(msg.call("loft_surface", sections=["tunel_k*"], name="Tunel", set="TK"))
+    assert lf["sections"] == 4 and close(lf["area_mm2"], math.pi * 50 * 200, 0.02), lf
+
+
 def test_gsd_loft_symmetry_join_fill(msg):
     """İki yay kesitinden loft (yarım boru), simetri, birleştirme; uçlar fill ile kapanır."""
     ok(msg.call("new_part", name=uniq("Loft")))

@@ -273,7 +273,7 @@ def extract_vehicle(side_path, top_path, out_dir, wheelbase: float | None = None
         "measured": {
             "length": round((x1 - x0 + 1) * k), "height": max(z for _, z in side_top),
             "width_no_mirrors": round(2 * max(w for _, w in half_width)),
-            "width_with_mirrors": round((max(bots) - min(t for t in tops if t is not None) + 1) * k * sx),
+            "width_with_mirrors": round((max(b for b in bots if b is not None) - min(t for t in tops if t is not None) + 1) * k * sx),
             "front_overhang": -X(x0), "rear_overhang": round(X(x1) - wb, 1),
             "top_view_centre_px": centre, "top_view_x_stretch": round(sx, 4),
         },

@@ -8,6 +8,7 @@ AddNewCircleCtrRad, AddNewCombine.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 
 import pywintypes
@@ -77,11 +78,19 @@ def _hide(doc, objs):
         sel.Clear()
 
 
-def _load_points(s: CatiaSession, source: dict) -> list:
+def _load_points(s: CatiaSession, source: dict) -> list | dict:
+    """Nokta listesi; anahtarın son parçasında * varsa {ad: nokta listesi}."""
     path = s.resolve_path(source["file"], must_exist=True)
     data = json.loads(path.read_text(encoding="utf-8"))
     node = data
-    for part in str(source["key"]).split("."):
+    *parents, last = str(source["key"]).split(".")
+    for part in [*parents, last]:
+        if "*" in part and part is last and isinstance(node, dict):
+            found = {k: node[k] for k in sorted(node) if fnmatch.fnmatchcase(k, part)}
+            if not found:
+                raise ToolError(f"'{source['key']}' desenine uyan eğri {path.name} içinde yok.",
+                                hint="Mevcut anahtarlar: " + ", ".join(list(node)[:30]))
+            return found
         if not isinstance(node, dict) or part not in node:
             raise ToolError(f"'{source['key']}' anahtarı {path.name} içinde yok.",
                             hint="Mevcut anahtarlar: " + ", ".join(list(node)[:30]) if isinstance(node, dict) else None)
@@ -92,7 +101,7 @@ def _load_points(s: CatiaSession, source: dict) -> list:
 @tool(
     "spline_curve",
     """Noktalardan geçen 3D spline (GSD, geometrik sette). points [[x,y,z],…] ya da uzun listeler için
-source {file: çalışma klasöründe JSON, key: 'a.b'}; offset [dx,dy,dz], mirror_y (y → −y). closed. Noktalar gizli alt sete konur.""",
+source {file: çalışma klasöründe JSON, key: 'a.b'}; key 'a.kaput_k*' uyan tüm eğrileri tek çağrıda kurar (ad = anahtar, name = önek); offset [dx,dy,dz], mirror_y (y → −y). closed. Noktalar gizli alt sete konur.""",
     {"properties": {"document": DOC_PROP, "points": {"type": "array", "items": VEC3},
                     "source": {"type": "object", "properties": {"file": {"type": "string"}, "key": {"type": "string"}},
                                "required": ["file", "key"]},
@@ -105,6 +114,21 @@ def spline_curve(s, document=None, points=None, source=None, offset=None, mirror
     pts = points if points is not None else (_load_points(s, source) if source else None)
     if not pts:
         raise ToolError("points ya da source verin.")
+    if isinstance(pts, dict):
+        many = {f"{name or ''}{k}{'_ayna' if mirror_y else ''}": _prepare(v, offset, mirror_y) for k, v in pts.items()}
+        w = _Wire(s, document, set)
+        made = [_spline(w, v, closed, k) for k, v in many.items()]
+        _hide(w.doc, [w.sub(f"{w.set.Name}_noktalar")])
+        return {"curves": [sp.Name for sp in made], "count": len(made), "set": w.set.Name}
+    pts = _prepare(pts, offset, mirror_y)
+    w = _Wire(s, document, set)
+    sp = _spline(w, pts, closed, name)
+    _hide(w.doc, [w.sub(f"{w.set.Name}_noktalar")])
+    return {"curve": sp.Name, "set": w.set.Name, "points": len(pts), "length_mm": r3(w.length(sp)),
+            "start": [r3(c) for c in pts[0]], "end": [r3(c) for c in pts[-1]]}
+
+
+def _prepare(pts, offset, mirror_y) -> list:
     pts = [[float(c) for c in p] for p in pts]
     if any(len(p) != 3 for p in pts):
         raise ToolError("Her nokta [x, y, z] olmalı.")
@@ -114,17 +138,17 @@ def spline_curve(s, document=None, points=None, source=None, offset=None, mirror
         pts = [[p[0], -p[1], p[2]] for p in pts]
     if offset:
         pts = [[p[i] + float(offset[i]) for i in range(3)] for p in pts]
-    w = _Wire(s, document, set)
+    return pts
+
+
+def _spline(w: _Wire, pts, closed: bool, name: str | None):
     psub = w.sub(f"{w.set.Name}_noktalar")
     sp = w.hsf.AddNewSpline()
     sp.SetSplineType(0)
     sp.SetClosing(1 if closed else 0)
     for p in pts:
         sp.AddPoint(w.ref(w.add(w.hsf.AddNewPointCoord(*p), psub)))
-    w.add(sp, name=name)
-    _hide(w.doc, [psub])
-    return {"curve": sp.Name, "set": w.set.Name, "points": len(pts), "length_mm": r3(w.length(sp)),
-            "start": [r3(c) for c in pts[0]], "end": [r3(c) for c in pts[-1]]}
+    return w.add(sp, name=name)
 
 
 @tool(

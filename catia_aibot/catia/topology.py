@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -91,6 +92,67 @@ def face_core(face_key: str) -> str:
     return face_key
 
 
+def attach_circles(faces: list["Item"], edges: list["Item"]) -> None:
+    """Dizi kopyalarında kenar adı kendi silindirini içermiyor: tam silindire geometriden bağlanır (yarıçap ve uç konumu)."""
+    cyl = [f for f in faces if f.info.get("type") == "cylindrical" and f.info.get("radius") and f.info.get("center") and f.info.get("area_mm2")]
+    ids = {f.id for f in cyl}
+    for e in edges:
+        i = e.info
+        if i.get("type") != "circle" or not i.get("center") or ids & set(i.get("faces", [])):
+            continue
+        for f in cyl:
+            r = f.info["radius"]
+            half = f.info["area_mm2"] / (4 * math.pi * r)  # tam silindirin yarı boyu
+            if abs(i["radius"] - r) < 0.01 and abs(math.dist(i["center"], f.info["center"]) - half) < 0.02:
+                i["faces"] = [*i.get("faces", []), f.id]
+
+
+def _through_cylinders(faces: list["Item"], edges: list["Item"], known: set[str]) -> bool:
+    """Silindirin bir ucundaki düzlemin yönünden öbür ucundakini bulur (kör delik tabanı, göbek üstü).
+
+    Uç yüzün dış sınırı bu daireyse yüz 'uç kapağı'dır. Uçlardan yalnız biri kapaksa (delik tabanı ya da göbek tepesi)
+    iki normal aynı yöne bakar; ikisi de kapaksa (serbest silindir) ya da hiçbiri değilse (boydan boya delik) zıt yöne."""
+    by_id = {f.id: f for f in faces}
+    ends: dict[str, list] = {}
+    for e in edges:
+        i = e.info
+        if i.get("type") != "circle" or not i.get("center"):
+            continue
+        fs = [by_id[x] for x in i.get("faces", []) if x in by_id]
+        for c in fs:
+            if c.info.get("type") == "cylindrical":
+                ends.setdefault(c.id, []).extend((i["center"], i["radius"], p) for p in fs if p.info.get("normal"))
+
+    def cap(p, c, r):
+        far = 0.0
+        for e in edges:
+            i = e.info
+            if p.id in i.get("faces", []):
+                pts = [i[k] for k in ("start", "mid", "end") if i.get(k)]
+                far = max([far, *(math.dist(q, c) for q in pts)])
+                if i.get("type") == "circle" and i.get("center"):
+                    far = max(far, math.dist(i["center"], c) + (i["radius"] if not pts else 0))
+        return far <= r + 0.02
+
+    changed = False
+    for lst in ends.values():
+        for ca, ra, a in lst:
+            for cg, rg, g in lst:
+                if a.id not in known or g.id in known or math.dist(ca, cg) < 1e-3:
+                    continue
+                d = norm([ca[k] - cg[k] for k in range(3)])
+                sa, sg = dot(a.info["normal"], d), dot(g.info["normal"], d)
+                if abs(sa) < 0.99 or abs(sg) < 0.99:
+                    continue
+                same = cap(a, ca, ra) != cap(g, cg, rg)
+                if (sa * sg > 0) != same:
+                    g.info["normal"] = vec3([-x for x in g.info["normal"]])
+                g.info["normal_confidence"] = "high"
+                known.add(g.id)
+                changed = True
+    return changed
+
+
 def propagate_normals(faces: list["Item"], edges: list["Item"]) -> None:
     """Dış yönü kesin bilinen düzlemlerden, ortak doğru kenarlar üzerinden komşu düzlemlere yayılır.
 
@@ -143,6 +205,8 @@ def propagate_normals(faces: list["Item"], edges: list["Item"]) -> None:
             f.info["normal_confidence"] = "high"
             known.add(f.id)
             progress = True
+        if not progress:
+            progress = _through_cylinders(faces, edges, known)
 
 
 def axis_of(name: str) -> tuple[float, float, float]:
@@ -283,7 +347,15 @@ class Topology:
             if info["type"] == "circle" and radius is not None and centre is not None:
                 info["radius"], info["center"] = r3(radius), vec3(centre)
             info["faces"] = [f.id for f in faces if face_core(f.key) in key]
-            items.append(Item(self._id_for(key, "E"), key, ref, info))
+            items.append(Item("", key, ref, info))
+        # Dizi (pattern) kopyalarının kenarları R20'de AYNI ada sahip olabiliyor: kimlik karışmasın diye konum eklenir.
+        names = Counter(it.key for it in items)
+        for k, it in enumerate(items):
+            if names[it.key] > 1:
+                at = it.info.get("center") or it.info.get("mid")
+                it.key += f"@{at}" if at else f"@{k}"
+            it.id = self._id_for(it.key, "E")
+        attach_circles(faces, items)
         self._edges = items
         return items
 

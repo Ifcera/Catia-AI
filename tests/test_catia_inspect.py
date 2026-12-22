@@ -55,3 +55,18 @@ def test_failed_sketch_edit_leaves_nothing(msg):
     r = msg.call("add_to_sketch", sketch=sk, elements=[{"type": "rectangle", "width": 4, "height": 4}, {"type": "yok"}])
     assert not r.ok
     assert len(ok(msg.call("get_sketch", sketch=sk))["geometry"]) == n
+
+
+def test_pattern_holes_and_blind_holes_are_listed(msg):
+    """Dairesel dizideki 6 delik ayrı ayrı görülür, kenar kimlikleri benzersizdir, kör delik 'delik' sayılır."""
+    ok(msg.call("new_part", name=uniq("Flans")))
+    ok(msg.call("pad", profile={"support": "XY", "elements": [{"type": "circle", "center": [0, 0], "radius": 50}]}, length=12))
+    top = {"axis": "+Z", "side": "max"}
+    h = ok(msg.call("hole", face=top, position=[37.5, 0, 12], diameter=9, through_all=True))
+    ok(msg.call("circ_pattern", feature=h["feature"], count=6, axis="Z"))
+    ok(msg.call("hole", face=top, position=[0, 0, 12], diameter=20, depth=5))
+    r = ok(msg.call("inspect_part"))
+    d = sorted((x["diameter"], x["through"]) for x in r["holes"])
+    assert d == [(9, True)] * 6 + [(20, False)], r["holes"]
+    ids = [e["id"] for e in ok(msg.call("list_topology", kind="edges", limit=200))["edges"]]
+    assert len(ids) == len(set(ids)), ids

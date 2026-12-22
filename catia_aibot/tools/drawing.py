@@ -21,6 +21,7 @@ from ..catia import inspection
 from ..catia.errors import ToolError, com_error_text
 from ..catia.session import CatiaSession, dot, r3
 from ..i18n import t
+from .advanced import material_of
 from .registry import BODY_PROP, DOC_PROP, tool
 
 SHEETS = {"A4": (6, 297.0, 210.0), "A3": (5, 420.0, 297.0), "A2": (4, 594.0, 420.0), "A1": (3, 841.0, 594.0)}
@@ -67,22 +68,6 @@ _VB = """Public Function f(v, dims, circles, texts, segs, clean)
  f = n
 End Function
 """
-_VB_MATERIAL = """Public Function f(m, b)
- Dim x
- Set x = Nothing
- m.GetMaterialOnBody b, x
- Set f = x
-End Function
-"""
-
-
-def material_of(s: CatiaSession, part, body):
-    """Gövdeye atanmış malzeme (COM nesnesi) ya da None."""
-    try:
-        mgr = part.GetItem("CATMatManagerVBExt")
-        return s.app.SystemService.Evaluate(_VB_MATERIAL, 0, "f", [mgr, body])
-    except pywintypes.com_error:
-        return None
 
 
 # =================================================================== yerleşim (CATIA gerekmez)

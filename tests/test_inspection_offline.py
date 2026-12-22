@@ -6,7 +6,7 @@ import math
 import pytest
 
 from catia_aibot.catia import inspection as I
-from catia_aibot.catia.topology import Item
+from catia_aibot.catia.topology import Item, attach_circles, propagate_normals
 from catia_aibot.ui import labels
 
 
@@ -136,3 +136,33 @@ def test_texts_for_user_and_model():
     ctx = labels.inspection_context(REPORT)
     assert "B=alt 58×58" in ctx and "from_left_bottom" in ctx
     assert [labels.mm(x) for x in (29.0, 0.1, -0.001, 12.345, 100)] == ["29", "0.1", "0", "12.35", "100"] or labels.mm(12.345) == "12.35" or labels.mm(12.345) == "12.34"
+
+
+def _estimate(f, normal):
+    f.info.update(normal=normal, normal_confidence="estimated")
+    return f
+
+
+@pytest.mark.parametrize("guess", [[0, 0, 1], [0, 0, -1]])
+def test_blind_hole_floor_and_boss_top_directions(guess):
+    """Kör delik tabanı ağza (+Z), tablanın üstündeki göbeğin tepesi dışarı (+Z) bakar — ilk tahmin ne olursa olsun."""
+    F, E = box()
+    for f in F:
+        f.info["normal_confidence"] = "high"
+    floor, top = _estimate(face("dip"), guess), _estimate(face("tepe"), guess)
+    F += [floor, face("sil", "cylindrical", radius=5.0), top, face("gob", "cylindrical", radius=4.0)]
+    E += [circle([15, 12, 58], 5.0, "T", "sil"), circle([15, 12, 46], 5.0, "dip", "sil"),
+          circle([40, 40, 58], 4.0, "T", "gob"), circle([40, 40, 70], 4.0, "tepe", "gob")]
+    propagate_normals(F, E)
+    assert floor.info["normal"] == [0, 0, 1] and top.info["normal"] == [0, 0, 1]
+    assert floor.info["normal_confidence"] == top.info["normal_confidence"] == "high"
+
+
+def test_pattern_copies_get_their_cylinder():
+    """R20: dizi kopyasının kenar adında silindir yok; yarıçap + uç konumundan bulunur, komşu deliğe bağlanmaz."""
+    a = face("a", "cylindrical", radius=4.5, area=2 * math.pi * 4.5 * 12)
+    b = face("b", "cylindrical", radius=4.5, area=2 * math.pi * 4.5 * 12)
+    a.info["center"], b.info["center"] = [0, 0, 6], [30, 0, 6]
+    e1, e2, e3 = circle([30, 0, 12], 4.5, "T"), circle([0, 0, 0], 4.5, "B", "a"), circle([30, 0, 12], 6.0, "T")
+    attach_circles([a, b], [e1, e2, e3])
+    assert e1.info["faces"] == ["T", "b"] and e2.info["faces"] == ["B", "a"] and e3.info["faces"] == ["T"]

@@ -546,6 +546,24 @@ def list_materials(s, family=None):
     return {"materials": _with_catalog(s, work)}
 
 
+_VB_MATERIAL = """Public Function f(m, b)
+ Dim x
+ Set x = Nothing
+ m.GetMaterialOnBody b, x
+ Set f = x
+End Function
+"""
+
+
+def material_of(s: CatiaSession, part, body):
+    """Gövdeye atanmış malzeme (COM nesnesi) ya da None."""
+    try:
+        mgr = part.GetItem("CATMatManagerVBExt")
+        return s.app.SystemService.Evaluate(_VB_MATERIAL, 0, "f", [mgr, body])
+    except pywintypes.com_error:
+        return None
+
+
 @tool(
     "apply_material",
     """CATIA kataloğundan malzeme atar (Brass/pirinç, Steel/çelik, Aluminium…); yoğunluk ve kütle döner.""",
@@ -560,7 +578,7 @@ def apply_material(s, material, document=None, body=None):
     except pywintypes.com_error as exc:
         raise ToolError(f"Malzeme yöneticisine erişilemedi: {com_error_text(exc)}") from None
 
-    def work(cat):
+    def work(cat, want=want):
         found = None
         for fam, m in _iter_materials(cat):
             if m.Name.lower() == want.lower():
@@ -572,15 +590,18 @@ def apply_material(s, material, document=None, body=None):
         mgr.ApplyMaterialOnBody(b, found[1], 0)
         return found[0], found[1].Name
 
+    old = material_of(s, part, b)
+    previous = old.Name if old is not None else None
     fam, name = _with_catalog(s, work)
 
-    def undo(m=mgr, body=b):
-        try:
-            m.ApplyMaterialOnBody(body, None, 0)
-        except pywintypes.com_error:
-            pass
+    def undo():
+        # Eski malzeme nesnesi katalog kapanınca geçersiz kalıyor (R20'de doğrulandı): adıyla katalogdan yeniden atanır.
+        if previous is None:
+            mgr.ApplyMaterialOnBody(b, None, 0)
+        else:
+            _with_catalog(s, lambda cat: work(cat, previous))
 
-    s.journal.record(f"{b.Name} malzemesini kaldır", undo)
+    s.journal.record(f"{b.Name} malzemesini geri al", undo)
     s.update(part)
     out = {"body": b.Name, "material": name, "family": fam}
     try:

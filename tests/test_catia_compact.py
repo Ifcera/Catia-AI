@@ -131,3 +131,24 @@ def test_set_appearance_color_opacity_and_undo(msg):
 
     col, op = msg.run(read)
     assert tuple(col) == (95, 125, 150) and op[0] == round(0.35 * 255), (col, op)
+
+
+def test_material_undo_restores_previous(msg):
+    from catia_aibot.tools.advanced import material_of
+
+    def name(s):
+        _, part = s.part_document(None)
+        m = material_of(s, part, part.MainBody)
+        return m.Name if m is not None else None
+
+    ok(msg.call("new_part", name=uniq("Malz")))
+    ok(msg.call("pad", profile={"support": "XY", "elements": [{"type": "rectangle", "center": [0, 0], "width": 20, "height": 20}]}, length=10))
+    sp = msg.run(lambda s: s.journal.savepoint())
+    ok(msg.call("apply_material", material="Steel"))
+    sp2 = msg.run(lambda s: s.journal.savepoint())
+    ok(msg.call("apply_material", material="Brass"))
+    assert msg.run(name) == "Brass"
+    msg.run(lambda s: s.journal.rollback_to(sp2))
+    assert msg.run(name) == "Steel"
+    msg.run(lambda s: s.journal.rollback_to(sp))
+    assert msg.run(name) is None

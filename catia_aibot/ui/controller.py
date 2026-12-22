@@ -16,6 +16,7 @@ from ..agent import Agent, AgentConfig, AgentEvent, TurnResult, get_api_key, mak
 from ..agent.claude_code import ClaudeCodeAgent, claude_status
 from ..catia.dialogs import catia_pids
 from ..tools import CatiaTools
+from ..tools.parametric import library_entries
 from .labels import inspection_context, selection_context
 from ..i18n import t
 
@@ -43,6 +44,8 @@ class AgentController(QObject):
     notice = Signal(str, str)         # (tür: info|error|ok, metin)
     busy_changed = Signal(bool)
     user_attachment = Signal(list, str)  # görüntü yolları, seçim bağlamı
+    library_listed = Signal(list)     # kütüphane kayıtları
+    library_created = Signal(bool, str)
     inspected = Signal(object)        # İncele: ölçü dökümü (dict) ya da kapandıysa None
 
     def __init__(self, tools_factory=CatiaTools):
@@ -185,6 +188,45 @@ class AgentController(QObject):
         if self.agent is not None:
             _thread(self.agent.stop)
 
+    # ---------------------------------------------------------- kütüphane
+    def _ensure_tools(self, workspace: str) -> None:
+        if self.tools is None:
+            self.workspace = Path(workspace)
+            self.workspace.mkdir(parents=True, exist_ok=True)
+            self.tools = self._tools_factory(workspace=self.workspace)
+
+    def library(self, workspace: str) -> None:
+        def work():
+            try:
+                self._ensure_tools(workspace)
+                self.library_listed.emit(self.tools.run(library_entries))
+            except Exception as exc:  # noqa: BLE001
+                self.library_listed.emit([])
+                self.notice.emit("error", str(exc))
+        _thread(work)
+
+    def create_from_library(self, name: str, part_name: str, parameters: dict) -> None:
+        if self.busy:
+            return
+
+        def work():
+            self._set_busy(True)
+            self.tools.begin_message(f"{part_name} ({name})")
+            try:
+                r = self.tools.call("create_from_library", {"name": name, "part_name": part_name, "parameters": parameters})
+                d = r.data
+                msg = (t("{p} oluşturuldu: {v}").format(p=part_name, v=", ".join(f"{k}={x}" for k, x in d["parameters"].items()))
+                       if r.ok else f"{d.get('error')} {d.get('hint') or ''}")
+                self.library_created.emit(r.ok, msg)
+                if r.ok:
+                    self.notice.emit("ok", msg)
+            except Exception as exc:  # noqa: BLE001
+                self.library_created.emit(False, str(exc))
+            finally:
+                self.tools.end_message()
+                self._set_busy(False)
+        _thread(work)
+
     # ------------------------------------------------------------ incele
     def toggle_inspect(self, on: bool, workspace: str) -> None:
         """Ölçüleri CATIA'daki etkin parçanın üzerinde gösterir/kaldırır. Yapay zekâ bağlantısı gerekmez."""
@@ -194,10 +236,7 @@ class AgentController(QObject):
         def work():
             self._set_busy(True)
             try:
-                if self.tools is None:
-                    self.workspace = Path(workspace)
-                    self.workspace.mkdir(parents=True, exist_ok=True)
-                    self.tools = self._tools_factory(workspace=self.workspace)
+                self._ensure_tools(workspace)
                 self._inspect(on)
             except Exception as exc:  # noqa: BLE001
                 self.notice.emit("error", t("Ölçüler gösterilemedi: {e}").format(e=exc))

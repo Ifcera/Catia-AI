@@ -113,7 +113,7 @@ class Registry:
             return ToolResult(err)
 
 
-CLEARS_INSPECTION = {"save_document", "export_stl", "export_step", "delete_feature", "close_document", "create_drawing"}
+CLEARS_INSPECTION = {"save_document", "export_stl", "export_step", "delete_feature", "close_document", "create_drawing", "save_to_library"}
 
 
 def _clear_inspection(session: CatiaSession) -> None:

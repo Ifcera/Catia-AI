@@ -392,3 +392,32 @@ def test_inspect_button_and_work_mode(app, tmp_path):
     assert pump(app, lambda: ctl.inspection is None and not ctl.busy)
     app.processEvents()
     assert not w.inspect_btn.isChecked() and calls[-1][1]["show"] is False
+
+
+def test_library_dialog_creates_part_without_model(app, tmp_path):
+    from catia_aibot.tools import ToolResult
+    from catia_aibot.ui.library_dialog import LibraryDialog, parse_number
+
+    assert [parse_number(x) for x in ("12,5", " 7 mm", "30deg")] == [12.5, 7, 30]
+    w, ctl = make_window(app, tmp_path)
+    calls = []
+
+    class Tools(FakeTools):
+        def run(self, fn, *a):
+            return [{"name": "Insert", "description": "d", "parameters": {"Boy": {"value": 4, "text": "4mm"}}, "image": None}]
+
+        def call(self, name, args=None, /, **kw):
+            calls.append((name, args))
+            return ToolResult({"ok": True, "parameters": {"Boy": "5mm"}})
+
+    ctl.tools = Tools(tmp_path)
+    d = LibraryDialog(ctl, str(tmp_path), w)
+    assert pump(app, lambda: "Boy" in d.fields)
+    d.fields["Boy"].setText("beş")
+    d.create_btn.click()
+    assert not calls and "Boy" in d.status.text()
+    d.fields["Boy"].setText("5,5")
+    d.part_name.setText("Insert_5")
+    d.create_btn.click()
+    assert pump(app, lambda: d.status.text().startswith("✓"))
+    assert calls == [("create_from_library", {"name": "Insert", "part_name": "Insert_5", "parameters": {"Boy": 5.5}})]

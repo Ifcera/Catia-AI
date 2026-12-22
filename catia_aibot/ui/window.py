@@ -181,6 +181,10 @@ class AssistantWindow(QWidget):
         self.mode.setToolTip(t("Çalışma modu — Hızlı: hazırlıksız, az adım. Derin: önce hazırlık, her adımda ölçüm ve görüntü. "
                                "Otomatik: asistan işe göre seçer."))
         top.addWidget(self.inspect_btn)
+        self.library_btn = QPushButton(t("Kütüphane"))
+        self.library_btn.setObjectName("toggle")
+        self.library_btn.setToolTip(t("Kayıtlı şablon parçalardan ölçü yazarak yeni parça oluştur (yapay zekâ kullanmaz)"))
+        top.addWidget(self.library_btn)
         top.addStretch(1)
         mode_label = QLabel(t("Mod"))
         mode_label.setObjectName("muted")
@@ -249,6 +253,7 @@ class AssistantWindow(QWidget):
         self.prompt.images_added.connect(self._add_images)
         self.add_btn.clicked.connect(self._pick_images)
         self.attach_bar.removed.connect(self._remove_attachment)
+        self.library_btn.clicked.connect(self._open_library)
         self.send_btn.clicked.connect(self._send_or_stop)
         self.undo_btn.clicked.connect(self.ctl.undo_last)
         self.pin_btn.toggled.connect(self._set_on_top)
@@ -331,6 +336,11 @@ class AssistantWindow(QWidget):
     def _open_keys(self):
         KeyDialog(self.backend.currentData(), self).exec()
         self.ctl.list_models(self.backend.currentData())
+
+    def _open_library(self):
+        from .library_dialog import LibraryDialog
+
+        LibraryDialog(self.ctl, self.ws_label.text(), self).exec()
 
     def _pick_workspace(self):
         d = QFileDialog.getExistingDirectory(self, t("Çalışma klasörü"), self.ws_label.text())
@@ -453,10 +463,11 @@ class AssistantWindow(QWidget):
     def _on_inspected(self, data):
         self.inspect_btn.setChecked(data is not None)
         if data is not None:
-            self._add(NoteRow(labels.inspection_html(data), "info"))
+            self._add(NoteRow(labels.inspection_html(data), "info", rich=True))
 
     def _set_busy(self, busy: bool):
         self.inspect_btn.setEnabled(not busy)
+        self.library_btn.setEnabled(not busy)
         self.send_btn.setText("■" if busy else "↑")
         self.send_btn.setObjectName("stop" if busy else "send")
         self.send_btn.setToolTip(t("Durdur") if busy else t("Gönder"))

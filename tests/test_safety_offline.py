@@ -140,3 +140,12 @@ def test_step_summaries_without_diameter_or_sketch():
     assert input_summary("hole", {"thread": {"size": "M2"}, "through_all": True}) == "M2 · sonuna kadar"
     assert input_summary("hole", {"diameter": 5, "depth": 3, "positions": [[0, 0, 0]] * 4}) == "Ø5 · × 4 · 3 mm"
     assert input_summary("pad", {"profile": {}, "length": 10}) == "10 mm"
+
+
+def test_formula_typos_are_found():
+    from catia_aibot.tools.parametric import unknown_names
+
+    known = {"Boy", "Cap", "Kalinlik"}
+    assert unknown_names("Boy/2 + 5mm - max(Cap, 3 mm)*sin(30deg)", known) == []
+    assert unknown_names("Boyy*2 + Çap", known) == ["Boyy", "Çap"]
+    assert unknown_names("`PartBody\\Pad.1\\FirstLimit\\Length` + 2.5mm", known) == []

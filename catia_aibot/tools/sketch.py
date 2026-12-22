@@ -69,6 +69,7 @@ class _Builder:
             c = self.cst.AddTriEltCst(code, refs[0], refs[1], refs[2])
         if value is not None:
             c.Dimension.Value = float(value)
+            self.meta.setdefault("dims", {})[c.Name] = round(float(value), 4)
         return c
 
     def dim_point(self, pt, u: float, v: float, which: str = "uv"):
@@ -353,6 +354,7 @@ def _sketch_report(s: CatiaSession, part, sk, meta: dict) -> dict:
         "sketch": sk.Name,
         "local_axes": {"origin": vec3(axis[0:3]), "H(u)": dirs["H"], "V(v)": dirs["V"]},
         "elements": meta["elements"],
+        "dimensions": meta.get("dims", {}),  # ad: değer — link_parameters hedefi '<Sketch>\\<ad>'
         "constraint_count": count,
         "dof_estimate": dof,
         "fully_constrained": dof == 0 and not bad,

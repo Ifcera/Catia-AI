@@ -160,6 +160,16 @@ EN: dict[str, str] = {
     "Topoloji": "Topology", "Görüntü": "Capture", "Seçim": "Selection", "Plan": "Plan",
     "Bileşen eklendi": "Component added", "Bileşenler": "Components", "Konum": "Position",
     "Montaj kısıtı": "Assembly constraint", "Montaj güncellendi": "Assembly updated", "Kısıt silindi": "Constraint removed",
+    # --- kütüphane / library, parametrik
+    "Kütüphane": "Library", "Parametre tanımlandı": "Parameter defined", "Formül bağlandı": "Formula linked",
+    "Feature düzenlendi": "Feature edited", "Kütüphaneye eklendi": "Saved to library", "Kütüphaneden parça": "Part from library",
+    "Kayıtlı şablon parçalardan ölçü yazarak yeni parça oluştur (yapay zekâ kullanmaz)":
+        "Create a new part from a saved template by typing its dimensions (does not use AI)",
+    "Parça kütüphanesi": "Part library", "Yeni parça adı": "New part name", "Oluştur": "Create", "Oluşturuluyor…": "Creating…",
+    "Yükleniyor…": "Loading…", "{p} oluşturuldu: {v}": "{p} created: {v}", "'{k}' için sayı yazın.": "Enter a number for '{k}'.",
+    "Yeni parçaya bir ad verin.": "Give the new part a name.",
+    "Kütüphane boş. Asistana “bu parçayı parametrik yap ve kütüphaneye ekle” deyin.":
+        "The library is empty. Ask the assistant: “make this part parametric and add it to the library”.",
     # --- incele / inspect, çalışma modu / work mode
     "İncele": "Inspect", "İnceleme": "Inspection", "Mod": "Mode", "Otomatik": "Auto", "Hızlı": "Quick", "Derin": "Deep",
     "CATIA'daki parçanın üzerinde tüm ölçüleri (mm) ve yüzey harflerini göster / gizle":

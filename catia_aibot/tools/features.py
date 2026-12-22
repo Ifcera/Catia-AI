@@ -81,7 +81,7 @@ def _profile_sketch(s: CatiaSession, op: "_Op", sketch: str | None, profile: dic
         rep = create_sketch(s, profile["support"], profile.get("elements") or [], document=op.doc.Name,
                             body=op.body.Name, constraints=profile.get("constraints"), name=profile.get("name"))
         op.part.InWorkObject = op.body
-        brief = {"sketch": rep["sketch"], "fully_constrained": rep["fully_constrained"], "local_axes": rep["local_axes"]}
+        brief = {"sketch": rep["sketch"], "dimensions": rep["dimensions"], "fully_constrained": rep["fully_constrained"], "local_axes": rep["local_axes"]}
         return _sketch(s, op.part, rep["sketch"]), brief
     if not sketch:
         raise ToolError("sketch ya da profile verin.")
@@ -661,6 +661,13 @@ def set_parameter(s, name, value, document=None):
     if len(matches) > 1:
         raise ToolError(f"'{name}' birden fazla parametreye uyuyor.", hint=str([_short(p.Name) for p in matches][:10]))
     p = matches[0]
+    try:
+        rel = p.OptionalRelation
+    except (pywintypes.com_error, AttributeError):
+        rel = None
+    if rel is not None:
+        raise ToolError(f"'{name}' bir formüle bağlı ({rel.Value}); doğrudan değiştirilemez.",
+                        hint="Formüldeki parametreyi değiştirin (ör. set_parameter name='Boy').")
     old = p.ValueAsString()
     bad0 = set(s.failing_features(part))
     s.journal.record(f"{_short(p.Name)} = {old}", lambda p=p, old=old, part=part: (p.ValuateFromString(old), part.Update()))

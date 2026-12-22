@@ -15,7 +15,9 @@ TOOL_LABELS = {
     "create_plane": "Referans düzlem", "list_parameters": "Parametreler", "set_parameter": "Parametre değişti",
     "delete_feature": "Silindi", "set_feature_active": "Etkinlik", "get_design_state": "Ağaç okundu",
     "update_part": "Güncelleme", "measure": "Ölçüm", "measure_distance": "Mesafe", "list_topology": "Topoloji",
-    "check_expectation": "Kontrol", "screenshot": "Görüntü", "inspect_part": "İnceleme", "get_selection": "Seçim", "present_plan": "Plan",
+    "check_expectation": "Kontrol", "screenshot": "Görüntü", "inspect_part": "İnceleme",
+    "define_parameters": "Parametre tanımlandı", "link_parameters": "Formül bağlandı", "edit_feature": "Feature düzenlendi",
+    "save_to_library": "Kütüphaneye eklendi", "list_library": "Kütüphane", "create_from_library": "Kütüphaneden parça", "get_selection": "Seçim", "present_plan": "Plan",
     "add_component": "Bileşen eklendi", "list_components": "Bileşenler", "set_component_position": "Konum",
     "add_assembly_constraint": "Montaj kısıtı", "update_product": "Montaj güncellendi", "check_assembly": "Montaj kontrolü",
     "remove_constraint": "Kısıt silindi", "create_helix": "Helix", "sweep": "Süpürme", "spring": "Yay",
@@ -62,7 +64,7 @@ def inspection_html(d: dict) -> str:
     if faces:
         rows = "".join(f"<tr><td><b>{f['face']}</b>&nbsp;</td><td>{face_direction(f['normal'])}&nbsp;&nbsp;</td>"
                        f"<td>{mm(f['width'])} × {mm(f['height'])}</td></tr>" for f in faces[:20])
-        out.append(f"<br>{t('Yüzeyler (genişlik × yükseklik)')}<table>{rows}</table>")
+        out.append(f"<br>{t('Yüzeyler (genişlik × yükseklik)')}<table cellspacing='2'>{rows}</table>")
         if len(faces) > 20:
             out.append(t("… ve {n} yüzey daha").format(n=len(faces) - 20) + "<br>")
     holes = d.get("holes") or []

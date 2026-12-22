@@ -202,7 +202,7 @@ class StepRow(QFrame):
 
 
 class NoteRow(QFrame):
-    def __init__(self, text: str, kind: str = "info"):
+    def __init__(self, text: str, kind: str = "info", rich: bool = False):
         super().__init__()
         self.setObjectName("note")
         color = {"error": C["err"], "ok": C["ok"], "info": C["muted"], "warn": C["warn"]}.get(kind, C["muted"])
@@ -210,7 +210,10 @@ class NoteRow(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 2, 4, 2)
         lb = _label(text)
-        lb.setStyleSheet(f"color: {color};")
+        if rich:
+            lb.setTextFormat(Qt.TextFormat.RichText)
+        else:
+            lb.setStyleSheet(f"color: {color};")
         lay.addWidget(lb)
 
 
